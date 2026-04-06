@@ -6,8 +6,9 @@ import (
 )
 
 const (
-	AppDirName   = "go-tui-todo"
-	DataFileName = "todos.json"
+	AppDirName       = "go-tui-todo"
+	DataFileName     = "todos.json"
+	SettingsFileName = "settings.json"
 )
 
 type Priority string

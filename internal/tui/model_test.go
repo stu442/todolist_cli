@@ -162,10 +162,11 @@ func TestGuideToggleHidesInlineAndGlobalHelp(t *testing.T) {
 			t.Fatalf("expected toggled-off view not to contain %q, got:\n%s", unwanted, view)
 		}
 	}
-	for _, want := range []string{"가이드 테스트", "✨ 키 가이드를 숨겼습니다."} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("expected toggled-off view to contain %q, got:\n%s", want, view)
-		}
+	if !strings.Contains(view, "가이드 테스트") {
+		t.Fatalf("expected toggled-off view to contain task title, got:\n%s", view)
+	}
+	if strings.Contains(view, "키 가이드를 숨겼습니다") {
+		t.Fatalf("expected toggled-off view not to contain success status, got:\n%s", view)
 	}
 }
 
@@ -248,7 +249,7 @@ func TestGuideToggleRestoresHelpAndKeepsSelection(t *testing.T) {
 	if restored.selected != 1 {
 		t.Fatalf("expected selection to remain on the same task, got %d", restored.selected)
 	}
-	for _, want := range []string{"둘째 작업", "space/x 상태 · p 우선순위 · d 삭제", "? 가이드", "✨ 키 가이드를 다시 표시합니다."} {
+	for _, want := range []string{"둘째 작업", "space/x 상태 · p 우선순위 · d 삭제", "? 가이드"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected restored view to contain %q, got:\n%s", want, view)
 		}
@@ -350,8 +351,8 @@ func TestFilterWorkflowApplyCancelAndClear(t *testing.T) {
 	if got := len(updated.visibleTasks()); got != 1 {
 		t.Fatalf("expected 1 visible task after filter, got %d", got)
 	}
-	if !strings.Contains(updated.status, "필터 적용") {
-		t.Fatalf("expected filter apply status, got %q", updated.status)
+	if updated.status != "" || updated.statusIsErr {
+		t.Fatalf("expected filter apply success status to be cleared, got %q (err=%v)", updated.status, updated.statusIsErr)
 	}
 
 	next, _ = updated.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
@@ -367,8 +368,8 @@ func TestFilterWorkflowApplyCancelAndClear(t *testing.T) {
 	if !cleared.filter.Empty() {
 		t.Fatal("expected filter to clear")
 	}
-	if !strings.Contains(cleared.status, "전체 목록") {
-		t.Fatalf("expected clear status, got %q", cleared.status)
+	if cleared.status != "" || cleared.statusIsErr {
+		t.Fatalf("expected clear success status to be empty, got %q (err=%v)", cleared.status, cleared.statusIsErr)
 	}
 }
 
@@ -442,8 +443,8 @@ func TestDeleteLastFilteredItemShowsFilteredEmptyStatus(t *testing.T) {
 	if len(updated.tasks) != 1 {
 		t.Fatalf("expected source tasks to keep one item, got %d", len(updated.tasks))
 	}
-	if !strings.Contains(updated.status, "현재 필터 결과가 비었습니다") {
-		t.Fatalf("expected filtered-empty delete status, got %q", updated.status)
+	if updated.status != "" || updated.statusIsErr {
+		t.Fatalf("expected delete success status to be empty, got %q (err=%v)", updated.status, updated.statusIsErr)
 	}
 }
 
@@ -469,8 +470,8 @@ func TestPriorityKeyCyclesPriorityPersistsAndKeepsSelection(t *testing.T) {
 	if updated.selected != 0 {
 		t.Fatalf("expected selection to follow updated task, got %d", updated.selected)
 	}
-	if !strings.Contains(updated.status, "우선순위를 높음으로 변경") {
-		t.Fatalf("expected priority status message, got %q", updated.status)
+	if updated.status != "" || updated.statusIsErr {
+		t.Fatalf("expected priority success status to be empty, got %q (err=%v)", updated.status, updated.statusIsErr)
 	}
 }
 

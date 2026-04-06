@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -18,10 +20,20 @@ func main() {
 	}
 
 	repo := storage.NewRepository(path)
-	tasks, loadErr := repo.Load()
+	tasks, taskLoadErr := repo.Load()
+
+	settings := storage.DefaultSettings()
+	settingsPath, settingsPathErr := storage.DefaultSettingsPath()
+	var settingsRepo *storage.SettingsRepository
+	var settingsLoadErr error
+	if settingsPathErr == nil {
+		repo := storage.NewSettingsRepository(settingsPath)
+		settingsRepo = &repo
+		settings, settingsLoadErr = repo.Load()
+	}
 
 	program := tea.NewProgram(
-		tui.NewModel(repo, tasks, loadErr),
+		tui.NewModelWithSettings(repo, settingsRepo, tasks, settings.ShowGuide, combineLoadErrors(taskLoadErr, settingsPathErr, settingsLoadErr)),
 		tea.WithAltScreen(),
 	)
 
@@ -29,4 +41,18 @@ func main() {
 		fmt.Fprintf(os.Stderr, "애플리케이션 실행에 실패했습니다: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func combineLoadErrors(errs ...error) error {
+	var messages []string
+	for _, err := range errs {
+		if err == nil {
+			continue
+		}
+		messages = append(messages, err.Error())
+	}
+	if len(messages) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(messages, " | "))
 }

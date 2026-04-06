@@ -21,6 +21,10 @@ type repository interface {
 	Path() string
 }
 
+type guideSettingsStore interface {
+	SaveShowGuide(bool) error
+}
+
 type mode int
 
 const (
@@ -30,36 +34,42 @@ const (
 )
 
 type Model struct {
-	repo         repository
-	tasks        []todo.Task
-	selected     int
-	scrollOffset int
-	input        textinput.Model
-	mode         mode
-	filter       todo.Filter
-	showGuide    bool
-	status       string
-	statusIsErr  bool
-	width        int
-	height       int
+	repo          repository
+	settingsStore guideSettingsStore
+	tasks         []todo.Task
+	selected      int
+	scrollOffset  int
+	input         textinput.Model
+	mode          mode
+	filter        todo.Filter
+	showGuide     bool
+	status        string
+	statusIsErr   bool
+	width         int
+	height        int
 }
 
 func NewModel(repo repository, tasks []todo.Task, loadErr error) Model {
+	return NewModelWithSettings(repo, nil, tasks, true, loadErr)
+}
+
+func NewModelWithSettings(repo repository, settingsStore guideSettingsStore, tasks []todo.Task, showGuide bool, loadErr error) Model {
 	input := textinput.New()
 	configureInput(&input)
 	input.Width = inputWidthFor(defaultViewWidth)
 
 	normalized := todo.SortTasks(tasks)
 	model := Model{
-		repo:      repo,
-		tasks:     normalized,
-		selected:  todo.ClampSelection(0, len(normalized)),
-		input:     input,
-		mode:      listMode,
-		showGuide: true,
-		status:    "",
-		width:     defaultViewWidth,
-		height:    defaultViewHeight,
+		repo:          repo,
+		settingsStore: settingsStore,
+		tasks:         normalized,
+		selected:      todo.ClampSelection(0, len(normalized)),
+		input:         input,
+		mode:          listMode,
+		showGuide:     showGuide,
+		status:        "",
+		width:         defaultViewWidth,
+		height:        defaultViewHeight,
 	}
 
 	if loadErr != nil {
@@ -130,11 +140,7 @@ func (m Model) updateInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			configureInputForMode(&m.input, listMode)
 			m.selected = todo.ClampSelection(0, len(m.visibleTasks()))
 			m.syncViewport()
-			if m.filter.Empty() {
-				m.setStatus(formatStatusMessage(m.width, m.height, false, "필터를 해제하고 전체 목록으로 돌아왔습니다."), false)
-			} else {
-				m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("필터 적용: %s (%d개 결과)", m.filter.Summary(), len(m.visibleTasks()))), false)
-			}
+			m.clearStatus()
 			return m, nil
 		}
 
@@ -199,14 +205,16 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.filter = todo.Filter{}
 		m.selected = todo.ClampSelection(0, len(m.visibleTasks()))
 		m.syncViewport()
-		m.setStatus(formatStatusMessage(m.width, m.height, false, "필터를 해제하고 전체 목록으로 돌아왔습니다."), false)
+		m.clearStatus()
 	case "?":
 		m.showGuide = !m.showGuide
-		if m.showGuide {
-			m.setStatus(formatStatusMessage(m.width, m.height, false, "키 가이드를 다시 표시합니다."), false)
-		} else {
-			m.setStatus(formatStatusMessage(m.width, m.height, false, "키 가이드를 숨겼습니다. `?`로 다시 표시할 수 있습니다."), false)
+		if m.settingsStore != nil {
+			if err := m.settingsStore.SaveShowGuide(m.showGuide); err != nil {
+				m.setStatus(formatStatusMessage(m.width, m.height, true, fmt.Sprintf("가이드 설정 저장 실패: %v (현재 세션에는 적용됩니다)", err)), true)
+				return m, nil
+			}
 		}
+		m.clearStatus()
 	case " ", "x":
 		if len(visible) == 0 {
 			m.setStatus(formatStatusMessage(m.width, m.height, true, "상태를 바꿀 이슈가 없습니다."), true)
@@ -228,7 +236,7 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.tasks = nextTasks
 		m.selectVisibleByIDOrClamp(task.ID)
 		m.syncViewport()
-		m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("`%s` 이슈를 %s으로 표시했습니다.", task.Title, todo.StatusLabel(task.Status))), false)
+		m.clearStatus()
 	case "p":
 		if len(visible) == 0 {
 			m.setStatus(formatStatusMessage(m.width, m.height, true, "우선순위를 바꿀 이슈가 없습니다."), true)
@@ -250,7 +258,7 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.tasks = nextTasks
 		m.selectVisibleByIDOrClamp(task.ID)
 		m.syncViewport()
-		m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("`%s` 이슈의 우선순위를 %s으로 변경했습니다.", task.Title, todo.PriorityLabel(task.Priority))), false)
+		m.clearStatus()
 	case "d":
 		if len(visible) == 0 {
 			m.setStatus(formatStatusMessage(m.width, m.height, true, "삭제할 이슈가 없습니다."), true)
@@ -259,7 +267,7 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 		selectedTask := visible[m.selected]
 		sourceIndex := todo.FindByID(m.tasks, selectedTask.ID)
-		nextTasks, _, deleted, err := todo.Delete(m.tasks, sourceIndex)
+		nextTasks, _, _, err := todo.Delete(m.tasks, sourceIndex)
 		if err != nil {
 			m.setStatus(formatStatusMessage(m.width, m.height, true, err.Error()), true)
 			return m, nil
@@ -272,15 +280,7 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.tasks = nextTasks
 		m.selected = todo.ClampSelection(m.selected, len(m.visibleTasks()))
 		m.syncViewport()
-		if len(nextTasks) == 0 {
-			m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("`%s` 이슈를 삭제했습니다. 목록이 비었습니다.", deleted.Title)), false)
-			return m, nil
-		}
-		if len(m.visibleTasks()) == 0 && !m.filter.Empty() {
-			m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("`%s` 이슈를 삭제했습니다. 현재 필터 결과가 비었습니다.", deleted.Title)), false)
-			return m, nil
-		}
-		m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("`%s` 이슈를 삭제했습니다.", deleted.Title)), false)
+		m.clearStatus()
 	}
 
 	return m, nil
@@ -289,6 +289,11 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *Model) setStatus(message string, isErr bool) {
 	m.status = message
 	m.statusIsErr = isErr
+}
+
+func (m *Model) clearStatus() {
+	m.status = ""
+	m.statusIsErr = false
 }
 
 func (m Model) visibleTasks() []todo.Task {

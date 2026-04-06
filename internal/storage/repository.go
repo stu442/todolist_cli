@@ -79,7 +79,27 @@ func (r Repository) Save(tasks []todo.Task) error {
 		return fmt.Errorf("이슈 데이터를 직렬화할 수 없습니다: %w", err)
 	}
 
-	tempFile, err := os.CreateTemp(filepath.Dir(r.path), filepath.Base(r.path)+".tmp.*")
+	if err := writeFileAtomically(r.path, append(data, '\n'), "이슈"); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (r Repository) ensureDir() error {
+	return ensureDir(r.path, "이슈 저장 디렉터리")
+}
+
+func ensureDir(path string, description string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("%s를 만들 수 없습니다: %w", description, err)
+	}
+
+	return nil
+}
+
+func writeFileAtomically(path string, data []byte, label string) error {
+	tempFile, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp.*")
 	if err != nil {
 		return fmt.Errorf("임시 파일을 만들 수 없습니다: %w", err)
 	}
@@ -89,10 +109,10 @@ func (r Repository) Save(tasks []todo.Task) error {
 		_ = os.Remove(tempName)
 	}
 
-	if _, err := tempFile.Write(append(data, '\n')); err != nil {
+	if _, err := tempFile.Write(data); err != nil {
 		_ = tempFile.Close()
 		cleanup()
-		return fmt.Errorf("이슈 데이터를 임시 파일에 쓸 수 없습니다: %w", err)
+		return fmt.Errorf("%s 데이터를 임시 파일에 쓸 수 없습니다: %w", label, err)
 	}
 
 	if err := tempFile.Sync(); err != nil {
@@ -106,17 +126,9 @@ func (r Repository) Save(tasks []todo.Task) error {
 		return fmt.Errorf("임시 파일을 닫을 수 없습니다: %w", err)
 	}
 
-	if err := os.Rename(tempName, r.path); err != nil {
+	if err := os.Rename(tempName, path); err != nil {
 		cleanup()
-		return fmt.Errorf("이슈 파일 교체에 실패했습니다: %w", err)
-	}
-
-	return nil
-}
-
-func (r Repository) ensureDir() error {
-	if err := os.MkdirAll(filepath.Dir(r.path), 0o755); err != nil {
-		return fmt.Errorf("이슈 저장 디렉터리를 만들 수 없습니다: %w", err)
+		return fmt.Errorf("%s 파일 교체에 실패했습니다: %w", label, err)
 	}
 
 	return nil
