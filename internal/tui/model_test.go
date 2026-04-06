@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -25,6 +26,16 @@ func (s *stubRepository) Save(tasks []todo.Task) error {
 
 func (s *stubRepository) Path() string {
 	return s.path
+}
+
+type stubGuideSettingsStore struct {
+	saved []bool
+	err   error
+}
+
+func (s *stubGuideSettingsStore) SaveShowGuide(showGuide bool) error {
+	s.saved = append(s.saved, showGuide)
+	return s.err
 }
 
 func TestViewRendersSectionedEmptyState(t *testing.T) {
@@ -119,7 +130,7 @@ func TestViewShowsSelectedClosedIssuesAndTags(t *testing.T) {
 
 	view := ansi.Strip(model.View())
 
-	for _, want := range []string{"> P:H 선택된 이슈 · 열림 · 04-06", "space/x 상태 · p 우선순위 · d 삭제", "P:L 닫힌 이슈 · 닫힘 · 04-06", "#auth", "#backend", "#docs"} {
+	for _, want := range []string{"> H 선택된 이슈 · 2026-04-06", "space/x 상태 · p 우선순위 · d 삭제", "L 닫힌 이슈 · 2026-04-06", "#auth", "#backend", "#docs"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected view to contain %q, got:\n%s", want, view)
 		}
@@ -158,6 +169,64 @@ func TestGuideToggleHidesInlineAndGlobalHelp(t *testing.T) {
 	}
 }
 
+func TestGuideTogglePersistsPreference(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	settings := &stubGuideSettingsStore{}
+	model := NewModelWithSettings(repo, settings, []todo.Task{{
+		ID:        "1",
+		Title:     "가이드 테스트",
+		Priority:  todo.PriorityMedium,
+		Status:    todo.StatusOpen,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}}, true, nil)
+	model.width = 84
+	model.height = 24
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	updated := next.(Model)
+
+	if updated.showGuide {
+		t.Fatal("expected showGuide to be toggled off")
+	}
+	if len(settings.saved) != 1 || settings.saved[0] {
+		t.Fatalf("expected guide preference false to be persisted, got %v", settings.saved)
+	}
+}
+
+func TestGuideToggleSaveFailureKeepsSessionStateAndShowsError(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	settings := &stubGuideSettingsStore{err: errors.New("권한 없음")}
+	model := NewModelWithSettings(repo, settings, []todo.Task{{
+		ID:        "1",
+		Title:     "가이드 테스트",
+		Priority:  todo.PriorityMedium,
+		Status:    todo.StatusOpen,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}}, true, nil)
+	model.width = 84
+	model.height = 24
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	updated := next.(Model)
+	view := ansi.Strip(updated.View())
+
+	if updated.showGuide {
+		t.Fatal("expected toggled guide state to remain applied for the session")
+	}
+	if !updated.statusIsErr || !strings.Contains(updated.status, "가이드 설정 저장 실패") {
+		t.Fatalf("expected settings save failure status, got %q", updated.status)
+	}
+	for _, unwanted := range []string{"space/x 상태 · p 우선순위 · d 삭제", "? 가이드"} {
+		if strings.Contains(view, unwanted) {
+			t.Fatalf("expected view not to contain %q after failed persistence, got:\n%s", unwanted, view)
+		}
+	}
+}
+
 func TestGuideToggleRestoresHelpAndKeepsSelection(t *testing.T) {
 	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
 	repo := &stubRepository{path: "/tmp/todos.json"}
@@ -182,6 +251,28 @@ func TestGuideToggleRestoresHelpAndKeepsSelection(t *testing.T) {
 	for _, want := range []string{"둘째 작업", "space/x 상태 · p 우선순위 · d 삭제", "? 가이드", "✨ 키 가이드를 다시 표시합니다."} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected restored view to contain %q, got:\n%s", want, view)
+		}
+	}
+}
+
+func TestNewModelWithSettingsUsesInjectedGuideVisibility(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModelWithSettings(repo, nil, []todo.Task{{
+		ID:        "1",
+		Title:     "복원 테스트",
+		Priority:  todo.PriorityMedium,
+		Status:    todo.StatusOpen,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}}, false, nil)
+	model.width = 84
+	model.height = 24
+
+	view := ansi.Strip(model.View())
+	for _, unwanted := range []string{"space/x 상태 · p 우선순위 · d 삭제", "? 가이드"} {
+		if strings.Contains(view, unwanted) {
+			t.Fatalf("expected injected hidden-guide state not to contain %q, got:\n%s", unwanted, view)
 		}
 	}
 }
@@ -393,7 +484,7 @@ func TestViewShowsPriorityBadgeOnNarrowAndClosedItem(t *testing.T) {
 	model.height = 20
 
 	view := ansi.Strip(model.View())
-	for _, want := range []string{"L 닫힌 이슈 · 닫힘", "#docs", "#ops"} {
+	for _, want := range []string{"L 닫힌 이슈 · 2026-04-06", "#docs", "#ops"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected narrow view to contain %q, got:\n%s", want, view)
 		}
@@ -438,7 +529,7 @@ func TestScrollKeepsSelectedItemVisible(t *testing.T) {
 	if !strings.Contains(view, "스크롤 가능") {
 		t.Fatalf("expected scroll hint in view, got:\n%s", view)
 	}
-	if !strings.Contains(view, "> P:M") {
+	if !strings.Contains(view, "> M") {
 		t.Fatalf("expected selected item to remain visible, got:\n%s", view)
 	}
 }

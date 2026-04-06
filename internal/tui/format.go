@@ -10,11 +10,11 @@ import (
 	"test-todo/internal/todo"
 )
 
-func formatTaskTime(updatedAt time.Time) string {
+func formatTaskDate(updatedAt time.Time) string {
 	if updatedAt.IsZero() {
-		return "방금"
+		return "-"
 	}
-	return updatedAt.Local().Format("01-02 15:04")
+	return updatedAt.Local().Format("2006-01-02")
 }
 
 func shortenMiddle(value string, limit int) string {
@@ -130,7 +130,7 @@ func renderTags(tags []string, selected bool, completed bool, theme viewTheme) s
 }
 
 func renderPriorityBadge(priority todo.Priority, selected bool, completed bool, theme viewTheme) string {
-	label := fmt.Sprintf("P:%s", strings.ToUpper(priorityAbbrev(priority)))
+	label := strings.ToUpper(priorityAbbrev(priority))
 	if theme.cramped {
 		label = strings.ToUpper(priorityAbbrev(priority))
 	}
