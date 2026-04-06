@@ -2,12 +2,73 @@
 
 Bubble Tea 기반으로 동작하는 터미널 이슈 트래커입니다. 메인 화면은 목록 중심의 얇은 요약, 스크롤 가능한 이슈 목록, 경량 피드백 문구, 도움말로 구성되며, 새 이슈 추가와 필터 입력은 화면 위에 뜨는 모달 형태로 표시됩니다. 좁은 터미널 폭에서는 제목성 장식과 보조 정보가 먼저 축약되고, 목록·선택 상태·핵심 키 안내가 우선 유지됩니다.
 
-## 실행 방법
+## 설치 및 실행 방법
+
+### 빠른 실행
 
 1. 의존성을 설치합니다.
    `go mod tidy`
 2. 애플리케이션을 실행합니다.
-   `go run ./cmd/todo`
+   `make run`
+
+직접 실행하고 싶다면 아래 명령도 사용할 수 있습니다.
+
+```bash
+go run ./cmd/todo
+```
+
+### Makefile 명령
+
+- `make build`: 프로젝트 루트에 `todo` 바이너리를 빌드합니다.
+- `make run`: 현재 소스로 애플리케이션을 실행합니다.
+- `make install`: 기본 설치 경로 `~/.local/bin/todo` 에 바이너리를 설치합니다.
+- `make update`: 최신 로컬 코드로 다시 빌드해 설치된 바이너리를 갱신합니다.
+- `make uninstall`: 설치된 `todo` 바이너리를 제거합니다.
+
+다른 설치 경로를 쓰고 싶다면 `INSTALL_DIR` 변수를 덮어쓸 수 있습니다.
+
+```bash
+make install INSTALL_DIR="$HOME/bin"
+```
+
+### `todo` 명령으로 사용하기
+
+`make install` 후 `~/.local/bin` 이 PATH에 없으면 shell 설정 파일에 추가해야 합니다.
+
+zsh:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
+bash:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+```
+
+설치가 끝났으면 아래 명령으로 확인할 수 있습니다.
+
+```bash
+which todo
+todo
+```
+
+`todo` 는 대화형 TUI 앱이므로 일반 터미널 세션에서 실행해야 합니다.
+
+업데이트가 필요하면 아래처럼 다시 설치하면 됩니다.
+
+```bash
+make update
+```
+
+제거할 때는 아래 명령을 사용합니다.
+
+```bash
+make uninstall
+```
 
 ## 기본 조작
 
