@@ -1,0 +1,16 @@
+schema: spec-driven
+
+context: |
+  Tech stack: Go
+  사용자에게 직접 보이는 문서 본문과 UI 문구는 한글로 작성한다.
+  change 이름, capability 이름, 패키지명, 파일 경로, 함수명 등 내부 식별자는 영어를 유지한다.
+
+rules:
+  proposal:
+    - 사용자에게 보이는 설명 문장은 한글로 작성한다.
+  design:
+    - 사용자에게 보이는 설명 문장은 한글로 작성한다.
+  specs:
+    - Requirement 본문과 Scenario 설명은 한글로 작성한다.
+  tasks:
+    - 작업 설명은 한글로 작성한다.

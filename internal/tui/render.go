@@ -1,0 +1,263 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+
+	"test-todo/internal/todo"
+)
+
+func (m Model) View() string {
+	theme := newViewTheme(m.width, m.height)
+	sections := make([]string, 0, 4)
+	for _, section := range []string{
+		m.renderSummary(theme),
+		m.renderList(theme),
+		m.renderStatus(theme),
+		m.renderHelp(theme),
+	} {
+		if strings.TrimSpace(section) != "" {
+			sections = append(sections, section)
+		}
+	}
+
+	base := theme.screen.Render(lipgloss.JoinVertical(lipgloss.Left, sections...))
+	if m.mode == inputMode || m.mode == filterMode {
+		return overlayModal(base, m.renderComposer(theme), theme.width)
+	}
+	return base
+}
+
+func (m Model) renderHeader(theme viewTheme) string {
+	title := "Go TUI Issue Tracker"
+	subtitle := "목록 중심의 미니멀 이슈 트래커"
+	if theme.cramped {
+		subtitle = "미니멀 이슈 트래커"
+	}
+
+	return theme.headerBox.Render(lipgloss.JoinVertical(
+		lipgloss.Left,
+		theme.headerTitle.Render(title),
+		theme.headerSubtitle.Render(subtitle),
+	))
+}
+
+func (m Model) renderSummary(theme viewTheme) string {
+	total := len(m.tasks)
+	visible := m.visibleTasks()
+	visibleCount := len(visible)
+	openCount := 0
+	closedCount := 0
+	for _, task := range visible {
+		task = todo.NormalizeTask(task)
+		if task.Status == todo.StatusClosed {
+			closedCount++
+		} else {
+			openCount++
+		}
+	}
+
+	summary := lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		theme.summaryAccentBadge.Render(fmt.Sprintf("전체 %d", total)),
+		"  ",
+		theme.summaryBadge.Render(fmt.Sprintf("보임 %d", visibleCount)),
+		"  ",
+		theme.summaryBadge.Render(fmt.Sprintf("열림 %d", openCount)),
+		"  ",
+		theme.summaryDoneBadge.Render(fmt.Sprintf("닫힘 %d", closedCount)),
+	)
+	if theme.cramped {
+		summary = fmt.Sprintf("%d개 · 열림 %d · 닫힘 %d", visibleCount, openCount, closedCount)
+	}
+
+	lines := []string{summary}
+	if !m.filter.Empty() {
+		lines = append(lines, theme.summaryMuted.Render(shortenMiddle(fmt.Sprintf("필터 %s · %d/%d", m.filter.Summary(), visibleCount, total), theme.contentWidth)))
+	}
+	if m.mode == inputMode {
+		lines = append(lines, theme.summaryMuted.Render("입력 중"))
+	}
+	if m.mode == filterMode {
+		lines = append(lines, theme.summaryMuted.Render("필터 입력 중"))
+	}
+
+	return theme.summaryBox.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+}
+
+func (m Model) renderComposer(theme viewTheme) string {
+	title := "새 이슈 추가"
+	help := "예: high 로그인 버그 수정 #auth #backend  ·  enter 저장  ·  esc 취소"
+	if m.mode == filterMode {
+		title = "목록 필터"
+		help = "예: status:open priority:high tag:auth  ·  enter 적용  ·  esc 취소"
+	}
+	if theme.compact {
+		if m.mode == filterMode {
+			help = "status:open tag:auth  ·  enter 적용  ·  esc 취소"
+		} else {
+			help = "high 로그인 버그 수정 #auth  ·  enter 저장  ·  esc 취소"
+		}
+	}
+	if theme.cramped {
+		if m.mode == filterMode {
+			help = "status:open tag:auth  ·  enter"
+		} else {
+			help = "high 로그인 버그 수정 #auth  ·  enter"
+		}
+	}
+
+	return theme.composerBox.Render(lipgloss.JoinVertical(
+		lipgloss.Left,
+		theme.composerTitle.Render(title),
+		m.input.View(),
+		theme.composerHelp.Render(help),
+	))
+}
+
+func (m Model) renderList(theme viewTheme) string {
+	visible := m.visibleTasks()
+	headerText := "이슈"
+	if !m.filter.Empty() {
+		headerText = fmt.Sprintf("이슈 · 필터 결과 %d/%d", len(visible), len(m.tasks))
+	}
+	header := theme.listHeading.Render(headerText)
+
+	if len(m.tasks) == 0 {
+		empty := theme.emptyStateBox.Render(lipgloss.JoinVertical(
+			lipgloss.Left,
+			theme.emptyStateTitle.Render("아직 이슈가 없습니다."),
+			theme.emptyStateBody.Render("`a`를 눌러 첫 이슈를 추가하세요. 예: high 로그인 버그 수정 #auth"),
+		))
+		return theme.listBox.Render(lipgloss.JoinVertical(lipgloss.Left, header, empty))
+	}
+
+	if len(visible) == 0 {
+		empty := theme.emptyStateBox.Render(lipgloss.JoinVertical(
+			lipgloss.Left,
+			theme.emptyStateTitle.Render("필터 결과가 없습니다."),
+			theme.emptyStateBody.Render(fmt.Sprintf("현재 필터: %s  ·  `c`로 해제하거나 `f`로 수정하세요.", m.filter.Summary())),
+		))
+		return theme.listBox.Render(lipgloss.JoinVertical(lipgloss.Left, header, empty))
+	}
+
+	start, end := m.viewportRange(theme, len(visible))
+	items := make([]string, 0, end-start+3)
+	items = append(items, header)
+	if start > 0 {
+		items = append(items, theme.scrollTextStyle.Render(fmt.Sprintf("↑ 이전 %d개", start)))
+	}
+	for i := start; i < end; i++ {
+		items = append(items, m.renderTask(theme, visible[i], i == m.selected))
+	}
+	if end < len(visible) {
+		items = append(items, theme.scrollTextStyle.Render(fmt.Sprintf("↓ 다음 %d개", len(visible)-end)))
+	}
+	if len(visible) > theme.listViewport {
+		items = append(items, theme.scrollTextStyle.Render(fmt.Sprintf("%s · %d-%d/%d", theme.scrollHintText, start+1, end, len(visible))))
+	}
+
+	return theme.listBox.Render(lipgloss.JoinVertical(lipgloss.Left, items...))
+}
+
+func (m Model) renderTask(theme viewTheme, task todo.Task, selected bool) string {
+	task = todo.NormalizeTask(task)
+	cardStyle := theme.taskBox
+	titleStyle := theme.taskTitle
+	badgeSelected := selected && m.mode == listMode
+	completed := task.Status == todo.StatusClosed
+
+	switch {
+	case badgeSelected:
+		cardStyle = theme.selectedTaskBox
+		titleStyle = theme.selectedTaskTitle
+	case completed:
+		cardStyle = theme.completedTaskBox
+		titleStyle = theme.completedTaskTitle
+	}
+
+	prefix := "•"
+	if completed {
+		prefix = "x"
+	}
+	if badgeSelected {
+		prefix = ">"
+	}
+
+	priorityBadge := renderPriorityBadge(task.Priority, badgeSelected, completed, theme)
+	titleLine := lipgloss.JoinHorizontal(
+		lipgloss.Left,
+		theme.taskMeta.Render(prefix),
+		" ",
+		priorityBadge,
+		" ",
+		titleStyle.Render(task.Title),
+	)
+
+	metaParts := []string{todo.StatusLabel(task.Status), fmt.Sprintf("우선순위 %s", todo.PriorityLabel(task.Priority))}
+	if !theme.cramped {
+		metaParts = append(metaParts, formatTaskTime(task.UpdatedAt))
+	}
+	metaLine := theme.taskMeta.Render(strings.Join(metaParts, " · "))
+
+	body := []string{titleLine, metaLine}
+	if tags := renderTags(task.Tags, badgeSelected, completed, theme); tags != "" {
+		body = append(body, tags)
+	}
+	if badgeSelected {
+		hint := "space/x 상태 · p 우선순위 · d 삭제"
+		if theme.cramped {
+			hint = "x 상태 · p 우선순위 · d 삭제"
+		}
+		body = append(body, theme.taskHint.Render(hint))
+	}
+
+	return cardStyle.Render(lipgloss.JoinVertical(lipgloss.Left, body...))
+}
+
+func (m Model) renderStatus(theme viewTheme) string {
+	if strings.TrimSpace(m.status) == "" && !m.statusIsErr {
+		return ""
+	}
+	if m.statusIsErr {
+		return theme.errorStatusBox.Render(lipgloss.JoinVertical(
+			lipgloss.Left,
+			theme.statusLabel.Render("오류"),
+			theme.statusMessage.Render(m.status),
+		))
+	}
+	return theme.statusMessage.Render(m.status)
+}
+
+func (m Model) renderHelp(theme viewTheme) string {
+	return theme.helpTextStyle.Render(theme.helpText)
+}
+
+func overlayModal(base string, modal string, width int) string {
+	baseLines := strings.Split(base, "\n")
+	modalBlock := lipgloss.PlaceHorizontal(width, lipgloss.Center, modal)
+	modalLines := strings.Split(modalBlock, "\n")
+	if len(baseLines) < len(modalLines)+4 {
+		return base + "\n\n" + modalBlock
+	}
+	start := 10
+	if len(baseLines) < start+len(modalLines)+4 {
+		start = len(baseLines)/2 - len(modalLines)/2
+	}
+	if start < 6 {
+		start = 6
+	}
+	if start+len(modalLines) > len(baseLines) {
+		start = len(baseLines) - len(modalLines)
+	}
+	for i, line := range modalLines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		baseLines[start+i] = line
+	}
+	return strings.Join(baseLines, "\n")
+}

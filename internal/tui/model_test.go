@@ -1,0 +1,402 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	"test-todo/internal/todo"
+)
+
+type stubRepository struct {
+	path  string
+	saved [][]todo.Task
+}
+
+func (s *stubRepository) Save(tasks []todo.Task) error {
+	copied := append([]todo.Task(nil), tasks...)
+	s.saved = append(s.saved, copied)
+	return nil
+}
+
+func (s *stubRepository) Path() string {
+	return s.path
+}
+
+func TestViewRendersSectionedEmptyState(t *testing.T) {
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, nil, nil)
+	model.width = 90
+	model.height = 24
+
+	view := ansi.Strip(model.View())
+
+	for _, want := range []string{
+		"전체 0",
+		"이슈",
+		"아직 이슈가 없습니다.",
+		"high 로그인 버그 수정 #auth",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected view to contain %q, got:\n%s", want, view)
+		}
+	}
+	for _, unwanted := range []string{"Go TUI Issue Tracker", "목록 중심의 미니멀 이슈 트래커", "/tmp/todos.json", "저장 위치:"} {
+		if strings.Contains(view, unwanted) {
+			t.Fatalf("expected view not to contain %q, got:\n%s", unwanted, view)
+		}
+	}
+}
+
+func TestViewShowsModalComposerInsteadOfInlinePanel(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{{
+		ID:        "1",
+		Title:     "첫 작업",
+		Priority:  todo.PriorityMedium,
+		Status:    todo.StatusOpen,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}}, nil)
+	model.width = 88
+	model.height = 24
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	updated := next.(Model)
+	view := ansi.Strip(updated.View())
+
+	for _, want := range []string{
+		"새 이슈 추가",
+		"high 로그인 버그 수정 #auth",
+		"입력 중",
+		"첫 작업",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected modal composer view to contain %q, got:\n%s", want, view)
+		}
+	}
+}
+
+func TestViewCompactsHelpOnNarrowWidth(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{{
+		ID:        "1",
+		Title:     "좁은 화면 테스트",
+		Priority:  todo.PriorityMedium,
+		Status:    todo.StatusOpen,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}}, nil)
+	model.width = 48
+	model.height = 20
+
+	view := ansi.Strip(model.View())
+
+	for _, want := range []string{"j/k 이동  a 추가", "f 필터", "c 해제", "p 우선순위"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected compact help text to contain %q, got:\n%s", want, view)
+		}
+	}
+}
+
+func TestViewShowsSelectedClosedIssuesAndTags(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "선택된 이슈", Priority: todo.PriorityHigh, Status: todo.StatusOpen, Tags: []string{"auth", "backend"}, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", Title: "닫힌 이슈", Priority: todo.PriorityLow, Status: todo.StatusClosed, Completed: true, Tags: []string{"docs"}, CreatedAt: now, UpdatedAt: now},
+	}, nil)
+	model.width = 84
+	model.height = 24
+	model.selected = 0
+	model.syncViewport()
+
+	view := ansi.Strip(model.View())
+
+	for _, want := range []string{"> P:H 선택된 이슈", "space/x 상태 · p 우선순위 · d 삭제", "P:L 닫힌 이슈", "닫힘 · 우선순위 낮음", "#auth", "#backend", "#docs"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected view to contain %q, got:\n%s", want, view)
+		}
+	}
+}
+
+func TestCreateStatusShowsPriorityAndTags(t *testing.T) {
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, nil, nil)
+	model.width = 84
+	model.height = 24
+	model.mode = inputMode
+	model.input.SetValue("high 로그인 버그 수정 #auth #backend")
+
+	next, _ := model.updateInput(tea.KeyMsg{Type: tea.KeyEnter})
+	updated := next.(Model)
+
+	for _, want := range []string{"이슈를 추가했습니다", "우선순위 높음", "#auth #backend"} {
+		if !strings.Contains(updated.status, want) {
+			t.Fatalf("expected status to contain %q, got %q", want, updated.status)
+		}
+	}
+	if len(repo.saved) != 1 || len(repo.saved[0]) != 1 {
+		t.Fatalf("expected save to be called with created task, got %#v", repo.saved)
+	}
+	if strings.Join(repo.saved[0][0].Tags, ",") != "auth,backend" {
+		t.Fatalf("expected saved task tags, got %v", repo.saved[0][0].Tags)
+	}
+}
+
+func TestViewShowsFilterSummaryAndEmptyResult(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "인증", Priority: todo.PriorityHigh, Status: todo.StatusOpen, Tags: []string{"auth"}, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", Title: "문서", Priority: todo.PriorityLow, Status: todo.StatusOpen, Tags: []string{"docs"}, CreatedAt: now, UpdatedAt: now},
+	}, nil)
+	model.width = 90
+	model.height = 24
+	filter, err := todo.ParseFilterInput("tag:mobile")
+	if err != nil {
+		t.Fatalf("ParseFilterInput returned error: %v", err)
+	}
+	model.filter = filter
+	model.syncViewport()
+
+	view := ansi.Strip(model.View())
+	for _, want := range []string{"필터 tag:mobile · 0/2", "필터 결과가 없습니다.", "`c`로 해제하거나 `f`로 수정하세요."} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected filter-empty view to contain %q, got:\n%s", want, view)
+		}
+	}
+}
+
+func TestFilterWorkflowApplyCancelAndClear(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "인증", Priority: todo.PriorityHigh, Status: todo.StatusOpen, Tags: []string{"auth"}, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", Title: "문서", Priority: todo.PriorityLow, Status: todo.StatusClosed, Tags: []string{"docs"}, Completed: true, CreatedAt: now, UpdatedAt: now},
+	}, nil)
+	model.width = 84
+	model.height = 24
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	filtering := next.(Model)
+	if filtering.mode != filterMode {
+		t.Fatalf("expected filterMode, got %v", filtering.mode)
+	}
+	filtering.input.SetValue("status:open tag:auth")
+
+	next, _ = filtering.updateInput(tea.KeyMsg{Type: tea.KeyEnter})
+	updated := next.(Model)
+	if updated.filter.Empty() {
+		t.Fatal("expected active filter after apply")
+	}
+	if got := len(updated.visibleTasks()); got != 1 {
+		t.Fatalf("expected 1 visible task after filter, got %d", got)
+	}
+	if !strings.Contains(updated.status, "필터 적용") {
+		t.Fatalf("expected filter apply status, got %q", updated.status)
+	}
+
+	next, _ = updated.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	filtering = next.(Model)
+	next, _ = filtering.updateInput(tea.KeyMsg{Type: tea.KeyEsc})
+	cancelled := next.(Model)
+	if cancelled.filter.Empty() {
+		t.Fatal("expected filter to remain after cancel")
+	}
+
+	next, _ = cancelled.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	cleared := next.(Model)
+	if !cleared.filter.Empty() {
+		t.Fatal("expected filter to clear")
+	}
+	if !strings.Contains(cleared.status, "전체 목록") {
+		t.Fatalf("expected clear status, got %q", cleared.status)
+	}
+}
+
+func TestInvalidFilterInputPreservesExistingFilter(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{{ID: "1", Title: "인증", Priority: todo.PriorityHigh, Status: todo.StatusOpen, Tags: []string{"auth"}, CreatedAt: now, UpdatedAt: now}}, nil)
+	filter, err := todo.ParseFilterInput("tag:auth")
+	if err != nil {
+		t.Fatalf("ParseFilterInput returned error: %v", err)
+	}
+	model.filter = filter
+	model.mode = filterMode
+	configureInputForMode(&model.input, filterMode)
+	model.input.SetValue("priority:urgent")
+
+	next, _ := model.updateInput(tea.KeyMsg{Type: tea.KeyEnter})
+	updated := next.(Model)
+	if updated.filter.Tag != "auth" {
+		t.Fatalf("expected existing filter to remain, got %#v", updated.filter)
+	}
+	if !updated.statusIsErr {
+		t.Fatal("expected invalid filter to set error status")
+	}
+}
+
+func TestToggleWithStatusFilterClampsVisibleSelection(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "첫 이슈", Priority: todo.PriorityHigh, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", Title: "둘째 이슈", Priority: todo.PriorityMedium, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now.Add(time.Minute)},
+	}, nil)
+	filter, err := todo.ParseFilterInput("status:open")
+	if err != nil {
+		t.Fatalf("ParseFilterInput returned error: %v", err)
+	}
+	model.filter = filter
+	model.selected = 0
+	model.syncViewport()
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	updated := next.(Model)
+	if got := len(updated.visibleTasks()); got != 1 {
+		t.Fatalf("expected 1 visible open task after toggle, got %d", got)
+	}
+	if updated.selected != 0 {
+		t.Fatalf("expected selection to clamp to 0, got %d", updated.selected)
+	}
+}
+
+func TestDeleteLastFilteredItemShowsFilteredEmptyStatus(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "인증", Priority: todo.PriorityHigh, Status: todo.StatusOpen, Tags: []string{"auth"}, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", Title: "문서", Priority: todo.PriorityMedium, Status: todo.StatusOpen, Tags: []string{"docs"}, CreatedAt: now, UpdatedAt: now},
+	}, nil)
+	filter, err := todo.ParseFilterInput("tag:auth")
+	if err != nil {
+		t.Fatalf("ParseFilterInput returned error: %v", err)
+	}
+	model.filter = filter
+	model.syncViewport()
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	updated := next.(Model)
+	if got := len(updated.visibleTasks()); got != 0 {
+		t.Fatalf("expected 0 visible tasks after delete, got %d", got)
+	}
+	if len(updated.tasks) != 1 {
+		t.Fatalf("expected source tasks to keep one item, got %d", len(updated.tasks))
+	}
+	if !strings.Contains(updated.status, "현재 필터 결과가 비었습니다") {
+		t.Fatalf("expected filtered-empty delete status, got %q", updated.status)
+	}
+}
+
+func TestPriorityKeyCyclesPriorityPersistsAndKeepsSelection(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "첫 이슈", Priority: todo.PriorityMedium, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", Title: "둘째 이슈", Priority: todo.PriorityLow, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now.Add(time.Minute)},
+	}, nil)
+	model.selected = 1
+	model.syncViewport()
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	updated := next.(Model)
+
+	if len(repo.saved) != 1 {
+		t.Fatalf("expected save after priority update, got %d", len(repo.saved))
+	}
+	if updated.visibleTasks()[0].ID != "2" {
+		t.Fatalf("expected reprioritized task to move to front, got %q", updated.visibleTasks()[0].ID)
+	}
+	if updated.selected != 0 {
+		t.Fatalf("expected selection to follow updated task, got %d", updated.selected)
+	}
+	if !strings.Contains(updated.status, "우선순위를 높음으로 변경") {
+		t.Fatalf("expected priority status message, got %q", updated.status)
+	}
+}
+
+func TestViewShowsPriorityBadgeOnNarrowAndClosedItem(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{{
+		ID: "1", Title: "닫힌 이슈", Priority: todo.PriorityLow, Status: todo.StatusClosed, Completed: true, Tags: []string{"docs", "ops", "backend"}, CreatedAt: now, UpdatedAt: now,
+	}}, nil)
+	model.width = 48
+	model.height = 20
+
+	view := ansi.Strip(model.View())
+	for _, want := range []string{"L", "#docs", "#ops"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected narrow view to contain %q, got:\n%s", want, view)
+		}
+	}
+}
+
+func TestViewShowsErrorStatus(t *testing.T) {
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, nil, nil)
+	model.width = 84
+	model.height = 24
+	model.setStatus("저장 실패: 디스크 오류", true)
+
+	view := ansi.Strip(model.View())
+
+	if !strings.Contains(view, "오류") || !strings.Contains(view, "저장 실패: 디스크 오류") {
+		t.Fatalf("expected error status to be visible, got:\n%s", view)
+	}
+}
+
+func TestScrollKeepsSelectedItemVisible(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	var tasks []todo.Task
+	for i := 0; i < 12; i++ {
+		tasks = append(tasks, todo.Task{ID: fmt.Sprintf("%d", i+1), Title: fmt.Sprintf("이슈 %02d", i+1), Priority: todo.PriorityMedium, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now.Add(time.Duration(i) * time.Minute)})
+	}
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, tasks, nil)
+	model.width = 84
+	model.height = 20
+	model.syncViewport()
+
+	for i := 0; i < 10; i++ {
+		next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+		model = next.(Model)
+	}
+
+	view := ansi.Strip(model.View())
+	if model.scrollOffset == 0 {
+		t.Fatalf("expected scroll offset to advance, got %d", model.scrollOffset)
+	}
+	if !strings.Contains(view, "스크롤 가능") {
+		t.Fatalf("expected scroll hint in view, got:\n%s", view)
+	}
+	if !strings.Contains(view, "> P:M") {
+		t.Fatalf("expected selected item to remain visible, got:\n%s", view)
+	}
+}
+
+func TestFilterModalPreservesBackgroundContextOnNarrowWidth(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{{ID: "1", Title: "인증", Priority: todo.PriorityHigh, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now}}, nil)
+	model.width = 52
+	model.height = 18
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	updated := next.(Model)
+	view := ansi.Strip(updated.View())
+
+	for _, want := range []string{"목록 필터", "필터 입력 중", "이슈"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected narrow modal view to contain %q, got:\n%s", want, view)
+		}
+	}
+}
