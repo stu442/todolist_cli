@@ -34,19 +34,21 @@ const (
 )
 
 type Model struct {
-	repo          repository
-	settingsStore guideSettingsStore
-	tasks         []todo.Task
-	selected      int
-	scrollOffset  int
-	input         textinput.Model
-	mode          mode
-	filter        todo.Filter
-	showGuide     bool
-	status        string
-	statusIsErr   bool
-	width         int
-	height        int
+	repo           repository
+	settingsStore  guideSettingsStore
+	tasks          []todo.Task
+	selected       int
+	scrollOffset   int
+	input          textinput.Model
+	mode           mode
+	filter         todo.Filter
+	showGuide      bool
+	status         string
+	statusIsErr    bool
+	deleteConfirm  bool
+	deleteTargetID string
+	width          int
+	height         int
 }
 
 func NewModel(repo repository, tasks []todo.Task, loadErr error) Model {
@@ -96,6 +98,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		if m.mode == inputMode || m.mode == filterMode {
 			return m.updateInput(msg)
+		}
+		if m.deleteConfirm {
+			return m.updateDeleteConfirm(msg)
 		}
 		return m.updateList(msg)
 	}
@@ -265,25 +270,31 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		selectedTask := visible[m.selected]
-		sourceIndex := todo.FindByID(m.tasks, selectedTask.ID)
-		nextTasks, _, _, err := todo.Delete(m.tasks, sourceIndex)
-		if err != nil {
-			m.setStatus(formatStatusMessage(m.width, m.height, true, err.Error()), true)
-			return m, nil
-		}
-		if err := m.repo.Save(nextTasks); err != nil {
-			m.setStatus(formatStatusMessage(m.width, m.height, true, fmt.Sprintf("저장 실패: %v", err)), true)
-			return m, nil
-		}
-
-		m.tasks = nextTasks
-		m.selected = todo.ClampSelection(m.selected, len(m.visibleTasks()))
-		m.syncViewport()
+		m.deleteConfirm = true
+		m.deleteTargetID = visible[m.selected].ID
 		m.clearStatus()
 	}
 
 	return m, nil
+}
+
+func (m Model) updateDeleteConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c", "q":
+		return m, tea.Quit
+	case "esc", "c":
+		m.cancelDeleteConfirm()
+		return m, nil
+	case "enter", "d", "y":
+		if err := m.confirmDelete(); err != nil {
+			m.cancelDeleteConfirm()
+			m.setStatus(formatStatusMessage(m.width, m.height, true, err.Error()), true)
+			return m, nil
+		}
+		return m, nil
+	default:
+		return m, nil
+	}
 }
 
 func (m *Model) setStatus(message string, isErr bool) {
@@ -294,6 +305,53 @@ func (m *Model) setStatus(message string, isErr bool) {
 func (m *Model) clearStatus() {
 	m.status = ""
 	m.statusIsErr = false
+}
+
+func (m *Model) cancelDeleteConfirm() {
+	m.deleteConfirm = false
+	m.deleteTargetID = ""
+	m.syncViewport()
+}
+
+func (m *Model) confirmDelete() error {
+	target, ok := m.pendingDeleteTask()
+	if !ok {
+		return todo.ErrInvalidSelection
+	}
+
+	sourceIndex := todo.FindByID(m.tasks, target.ID)
+	nextTasks, _, _, err := todo.Delete(m.tasks, sourceIndex)
+	if err != nil {
+		return err
+	}
+	if err := m.repo.Save(nextTasks); err != nil {
+		return fmt.Errorf("저장 실패: %v", err)
+	}
+
+	m.tasks = nextTasks
+	m.selected = todo.ClampSelection(m.selected, len(m.visibleTasks()))
+	m.cancelDeleteConfirm()
+	m.clearStatus()
+	return nil
+}
+
+func (m Model) pendingDeleteTask() (todo.Task, bool) {
+	if !m.deleteConfirm || m.deleteTargetID == "" {
+		return todo.Task{}, false
+	}
+
+	visible := m.visibleTasks()
+	index := todo.FindByID(visible, m.deleteTargetID)
+	if index >= 0 {
+		return visible[index], true
+	}
+
+	index = todo.FindByID(m.tasks, m.deleteTargetID)
+	if index >= 0 {
+		return m.tasks[index], true
+	}
+
+	return todo.Task{}, false
 }
 
 func (m Model) visibleTasks() []todo.Task {

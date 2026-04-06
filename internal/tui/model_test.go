@@ -130,7 +130,7 @@ func TestViewShowsSelectedClosedIssuesAndTags(t *testing.T) {
 
 	view := ansi.Strip(model.View())
 
-	for _, want := range []string{"> H 선택된 이슈 · 2026-04-06", "space/x 상태 · p 우선순위 · d 삭제", "L 닫힌 이슈 · 2026-04-06", "#auth", "#backend", "#docs"} {
+	for _, want := range []string{"> H 선택된 이슈 · 2026-04-06", "L 닫힌 이슈 · 2026-04-06", "#auth", "#backend", "#docs"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected view to contain %q, got:\n%s", want, view)
 		}
@@ -249,7 +249,7 @@ func TestGuideToggleRestoresHelpAndKeepsSelection(t *testing.T) {
 	if restored.selected != 1 {
 		t.Fatalf("expected selection to remain on the same task, got %d", restored.selected)
 	}
-	for _, want := range []string{"둘째 작업", "space/x 상태 · p 우선순위 · d 삭제", "? 가이드"} {
+	for _, want := range []string{"둘째 작업", "? 가이드"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected restored view to contain %q, got:\n%s", want, view)
 		}
@@ -421,6 +421,116 @@ func TestToggleWithStatusFilterClampsVisibleSelection(t *testing.T) {
 	}
 }
 
+func TestDeleteStartsConfirmationAndIgnoresListNavigation(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "첫 이슈", Priority: todo.PriorityHigh, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", Title: "둘째 이슈", Priority: todo.PriorityMedium, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now.Add(time.Minute)},
+	}, nil)
+	model.width = 84
+	model.height = 24
+	model.selected = 1
+	model.syncViewport()
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	confirming := next.(Model)
+	if !confirming.deleteConfirm || confirming.deleteTargetID != "2" {
+		t.Fatalf("expected delete confirmation for selected visible task, got confirm=%v target=%q", confirming.deleteConfirm, confirming.deleteTargetID)
+	}
+	if len(repo.saved) != 0 {
+		t.Fatalf("expected no save before confirmation, got %d", len(repo.saved))
+	}
+
+	next, _ = confirming.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	ignored := next.(Model)
+	if ignored.selected != confirming.selected {
+		t.Fatalf("expected selection to stay unchanged during delete confirm, got %d", ignored.selected)
+	}
+
+	view := ansi.Strip(ignored.View())
+	for _, want := range []string{"삭제 확인", "둘째 이슈", "enter 삭제", "삭제 확인 중"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected delete confirm view to contain %q, got:\n%s", want, view)
+		}
+	}
+}
+
+func TestDeleteConfirmationRemovesTaskOnlyAfterConfirm(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "첫 이슈", Priority: todo.PriorityHigh, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", Title: "둘째 이슈", Priority: todo.PriorityMedium, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now.Add(time.Minute)},
+	}, nil)
+	model.selected = 1
+	model.syncViewport()
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	confirming := next.(Model)
+	nextModel, _ := confirming.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated := nextModel.(Model)
+
+	if updated.deleteConfirm {
+		t.Fatal("expected delete confirmation to be cleared after confirm")
+	}
+	if len(repo.saved) != 1 {
+		t.Fatalf("expected one save after confirm, got %d", len(repo.saved))
+	}
+	if len(updated.tasks) != 1 || updated.tasks[0].ID != "1" {
+		t.Fatalf("expected confirmed task to be removed, got %#v", updated.tasks)
+	}
+	if updated.selected != 0 {
+		t.Fatalf("expected selection to clamp after confirmed delete, got %d", updated.selected)
+	}
+}
+
+func TestDeleteConfirmationCancelKeepsTasksAndSelection(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "첫 이슈", Priority: todo.PriorityHigh, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", Title: "둘째 이슈", Priority: todo.PriorityMedium, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now.Add(time.Minute)},
+	}, nil)
+	model.selected = 1
+	model.syncViewport()
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	confirming := next.(Model)
+	nextModel, _ := confirming.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	updated := nextModel.(Model)
+
+	if updated.deleteConfirm {
+		t.Fatal("expected delete confirmation to be cleared after cancel")
+	}
+	if len(repo.saved) != 0 {
+		t.Fatalf("expected no save on cancel, got %d", len(repo.saved))
+	}
+	if len(updated.tasks) != 2 {
+		t.Fatalf("expected tasks to remain unchanged after cancel, got %d", len(updated.tasks))
+	}
+	if updated.selected != 1 {
+		t.Fatalf("expected selection to remain after cancel, got %d", updated.selected)
+	}
+}
+
+func TestDeleteWithoutVisibleTaskShowsErrorAndDoesNotConfirm(t *testing.T) {
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, nil, nil)
+	model.width = 84
+	model.height = 24
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	updated := next.(Model)
+
+	if updated.deleteConfirm {
+		t.Fatal("expected delete confirmation not to open when no task is visible")
+	}
+	if !updated.statusIsErr || !strings.Contains(updated.status, "삭제할 이슈가 없습니다") {
+		t.Fatalf("expected delete-empty error status, got %q", updated.status)
+	}
+}
+
 func TestDeleteLastFilteredItemShowsFilteredEmptyStatus(t *testing.T) {
 	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
 	repo := &stubRepository{path: "/tmp/todos.json"}
@@ -436,9 +546,11 @@ func TestDeleteLastFilteredItemShowsFilteredEmptyStatus(t *testing.T) {
 	model.syncViewport()
 
 	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
-	updated := next.(Model)
+	confirming := next.(Model)
+	nextModel, _ := confirming.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated := nextModel.(Model)
 	if got := len(updated.visibleTasks()); got != 0 {
-		t.Fatalf("expected 0 visible tasks after delete, got %d", got)
+		t.Fatalf("expected 0 visible tasks after confirmed delete, got %d", got)
 	}
 	if len(updated.tasks) != 1 {
 		t.Fatalf("expected source tasks to keep one item, got %d", len(updated.tasks))

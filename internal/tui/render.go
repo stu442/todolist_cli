@@ -27,6 +27,9 @@ func (m Model) View() string {
 	if m.mode == inputMode || m.mode == filterMode {
 		return overlayModal(base, m.renderComposer(theme), theme.width)
 	}
+	if m.deleteConfirm {
+		return overlayModal(base, m.renderDeleteConfirm(theme), theme.width)
+	}
 	return base
 }
 
@@ -83,6 +86,9 @@ func (m Model) renderSummary(theme viewTheme) string {
 	if m.mode == filterMode {
 		lines = append(lines, theme.summaryMuted.Render(modeSummaryLabel("필터 입력 중", theme, "🧪")))
 	}
+	if m.deleteConfirm {
+		lines = append(lines, theme.summaryMuted.Render(modeSummaryLabel("삭제 확인 중", theme, "🗑️")))
+	}
 
 	return theme.summaryBox.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 }
@@ -113,6 +119,28 @@ func (m Model) renderComposer(theme viewTheme) string {
 		lipgloss.Left,
 		theme.composerTitle.Render(title),
 		m.input.View(),
+		theme.composerHelp.Render(help),
+	))
+}
+
+func (m Model) renderDeleteConfirm(theme viewTheme) string {
+	title := withEmoji("삭제 확인", theme, "🗑️")
+	body := "삭제할 이슈를 찾을 수 없습니다. esc로 돌아가세요."
+	if task, ok := m.pendingDeleteTask(); ok {
+		body = fmt.Sprintf("이 이슈를 삭제할까요?\n%s", shortenMiddle(task.Title, theme.cardWidth-6))
+	}
+	help := "enter 삭제  ·  esc 취소"
+	if theme.compact {
+		help = "enter 삭제  ·  esc 취소"
+	}
+	if theme.cramped {
+		help = "enter 삭제"
+	}
+
+	return theme.composerBox.Render(lipgloss.JoinVertical(
+		lipgloss.Left,
+		theme.composerTitle.Render(title),
+		theme.statusMessage.Render(body),
 		theme.composerHelp.Render(help),
 	))
 }
@@ -202,10 +230,6 @@ func (m Model) renderTask(theme viewTheme, task todo.Task, selected bool) string
 	body := []string{titleLine}
 	if tags := renderTags(task.Tags, badgeSelected, completed, theme); tags != "" {
 		body = append(body, tags)
-	}
-	if badgeSelected && m.showGuide && !theme.compact && !theme.cramped {
-		hint := "space/x 상태 · p 우선순위 · d 삭제"
-		body = append(body, theme.taskHint.Render(hint))
 	}
 
 	return cardStyle.Render(lipgloss.JoinVertical(lipgloss.Left, body...))
