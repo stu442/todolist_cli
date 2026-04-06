@@ -98,7 +98,7 @@ func TestViewCompactsHelpOnNarrowWidth(t *testing.T) {
 
 	view := ansi.Strip(model.View())
 
-	for _, want := range []string{"j/k 이동  a 추가", "f 필터", "c 해제", "p 우선순위"} {
+	for _, want := range []string{"j/k 이동  a 추가", "f 필터", "c 해제", "p 우선순위", "? 가이드"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected compact help text to contain %q, got:\n%s", want, view)
 		}
@@ -119,9 +119,69 @@ func TestViewShowsSelectedClosedIssuesAndTags(t *testing.T) {
 
 	view := ansi.Strip(model.View())
 
-	for _, want := range []string{"> P:H 선택된 이슈", "space/x 상태 · p 우선순위 · d 삭제", "P:L 닫힌 이슈", "닫힘 · 우선순위 낮음", "#auth", "#backend", "#docs"} {
+	for _, want := range []string{"> P:H 선택된 이슈 · 열림 · 04-06", "space/x 상태 · p 우선순위 · d 삭제", "P:L 닫힌 이슈 · 닫힘 · 04-06", "#auth", "#backend", "#docs"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected view to contain %q, got:\n%s", want, view)
+		}
+	}
+}
+
+func TestGuideToggleHidesInlineAndGlobalHelp(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{{
+		ID:        "1",
+		Title:     "가이드 테스트",
+		Priority:  todo.PriorityMedium,
+		Status:    todo.StatusOpen,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}}, nil)
+	model.width = 84
+	model.height = 24
+	model.selected = 0
+	model.syncViewport()
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	updated := next.(Model)
+	view := ansi.Strip(updated.View())
+
+	for _, unwanted := range []string{"space/x 상태 · p 우선순위 · d 삭제", "? 가이드"} {
+		if strings.Contains(view, unwanted) {
+			t.Fatalf("expected toggled-off view not to contain %q, got:\n%s", unwanted, view)
+		}
+	}
+	for _, want := range []string{"가이드 테스트", "키 가이드를 숨겼습니다."} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected toggled-off view to contain %q, got:\n%s", want, view)
+		}
+	}
+}
+
+func TestGuideToggleRestoresHelpAndKeepsSelection(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "첫 작업", Priority: todo.PriorityHigh, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", Title: "둘째 작업", Priority: todo.PriorityMedium, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now.Add(time.Minute)},
+	}, nil)
+	model.width = 84
+	model.height = 24
+	model.selected = 1
+	model.syncViewport()
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	hidden := next.(Model)
+	next, _ = hidden.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	restored := next.(Model)
+	view := ansi.Strip(restored.View())
+
+	if restored.selected != 1 {
+		t.Fatalf("expected selection to remain on the same task, got %d", restored.selected)
+	}
+	for _, want := range []string{"둘째 작업", "space/x 상태 · p 우선순위 · d 삭제", "? 가이드", "키 가이드를 다시 표시합니다."} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected restored view to contain %q, got:\n%s", want, view)
 		}
 	}
 }
@@ -333,7 +393,7 @@ func TestViewShowsPriorityBadgeOnNarrowAndClosedItem(t *testing.T) {
 	model.height = 20
 
 	view := ansi.Strip(model.View())
-	for _, want := range []string{"L", "#docs", "#ops"} {
+	for _, want := range []string{"L 닫힌 이슈 · 닫힘", "#docs", "#ops"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected narrow view to contain %q, got:\n%s", want, view)
 		}

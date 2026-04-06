@@ -75,13 +75,28 @@ Archive a completed change in the experimental workflow.
    mv openspec/changes/<name> openspec/changes/archive/YYYY-MM-DD-<name>
    ```
 
-6. **Display summary**
+6. **Offer git commit after archive**
+
+   After a successful archive, ask the user whether to create a git commit.
+
+   - First prompt: whether to commit now
+   - If the user declines: skip commit and continue to the summary
+   - If the user agrees:
+     - Use the `git-commit-change` skill for the commit flow
+     - Suggest a default commit message direction such as:
+       - `refactor: OpenSpec 변경 아카이브 절차를 정리한다`
+       - `chore: <change-name> 변경 아카이브를 반영한다`
+     - The final commit message must be in Korean and include a conventional prefix such as `fix`, `refactor`, or `feat`
+   - If commit fails, do not roll back the archive; report the archive as completed and the commit as failed/skipped
+
+7. **Display summary**
 
    Show archive completion summary including:
    - Change name
    - Schema that was used
    - Archive location
    - Spec sync status (synced / sync skipped / no delta specs)
+   - Commit status (committed / skipped / failed)
    - Note about any warnings (incomplete artifacts/tasks)
 
 **Output On Success**
@@ -93,6 +108,7 @@ Archive a completed change in the experimental workflow.
 **Schema:** <schema-name>
 **Archived to:** openspec/changes/archive/YYYY-MM-DD-<name>/
 **Specs:** ✓ Synced to main specs
+**Commit:** ✓ Created (`refactor: ...` / `chore: ...` 등 한국어 메시지)
 
 All artifacts complete. All tasks complete.
 ```
@@ -106,6 +122,7 @@ All artifacts complete. All tasks complete.
 **Schema:** <schema-name>
 **Archived to:** openspec/changes/archive/YYYY-MM-DD-<name>/
 **Specs:** No delta specs
+**Commit:** ✓ Created (`refactor: ...` / `chore: ...` 등 한국어 메시지)
 
 All artifacts complete. All tasks complete.
 ```
@@ -119,6 +136,7 @@ All artifacts complete. All tasks complete.
 **Schema:** <schema-name>
 **Archived to:** openspec/changes/archive/YYYY-MM-DD-<name>/
 **Specs:** Sync skipped (user chose to skip)
+**Commit:** Skipped by user (or failed: <reason>)
 
 **Warnings:**
 - Archived with 2 incomplete artifacts
@@ -152,3 +170,7 @@ Target archive directory already exists.
 - Show clear summary of what happened
 - If sync is requested, use the Skill tool to invoke `openspec-sync-specs` (agent-driven)
 - If delta specs exist, always run the sync assessment and show the combined summary before prompting
+- After a successful archive, always ask whether to create a git commit; do not auto-commit without user confirmation
+- Use the `git-commit-change` skill for the commit flow when the user agrees to commit
+- Offer a Korean conventional commit message and allow the user to override it
+- If the commit step fails, preserve the completed archive and clearly report the commit failure separately

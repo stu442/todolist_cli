@@ -37,6 +37,7 @@ type Model struct {
 	input        textinput.Model
 	mode         mode
 	filter       todo.Filter
+	showGuide    bool
 	status       string
 	statusIsErr  bool
 	width        int
@@ -50,14 +51,15 @@ func NewModel(repo repository, tasks []todo.Task, loadErr error) Model {
 
 	normalized := todo.SortTasks(tasks)
 	model := Model{
-		repo:     repo,
-		tasks:    normalized,
-		selected: todo.ClampSelection(0, len(normalized)),
-		input:    input,
-		mode:     listMode,
-		status:   "",
-		width:    defaultViewWidth,
-		height:   defaultViewHeight,
+		repo:      repo,
+		tasks:     normalized,
+		selected:  todo.ClampSelection(0, len(normalized)),
+		input:     input,
+		mode:      listMode,
+		showGuide: true,
+		status:    "",
+		width:     defaultViewWidth,
+		height:    defaultViewHeight,
 	}
 
 	if loadErr != nil {
@@ -198,6 +200,13 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.selected = todo.ClampSelection(0, len(m.visibleTasks()))
 		m.syncViewport()
 		m.setStatus("필터를 해제하고 전체 목록으로 돌아왔습니다.", false)
+	case "?":
+		m.showGuide = !m.showGuide
+		if m.showGuide {
+			m.setStatus("키 가이드를 다시 표시합니다.", false)
+		} else {
+			m.setStatus("키 가이드를 숨겼습니다. `?`로 다시 표시할 수 있습니다.", false)
+		}
 	case " ", "x":
 		if len(visible) == 0 {
 			m.setStatus("상태를 바꿀 이슈가 없습니다.", true)

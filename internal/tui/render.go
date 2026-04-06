@@ -187,6 +187,10 @@ func (m Model) renderTask(theme viewTheme, task todo.Task, selected bool) string
 	}
 
 	priorityBadge := renderPriorityBadge(task.Priority, badgeSelected, completed, theme)
+	metaText := todo.StatusLabel(task.Status)
+	if !theme.cramped {
+		metaText = strings.Join([]string{metaText, formatTaskTime(task.UpdatedAt)}, " · ")
+	}
 	titleLine := lipgloss.JoinHorizontal(
 		lipgloss.Left,
 		theme.taskMeta.Render(prefix),
@@ -194,19 +198,15 @@ func (m Model) renderTask(theme viewTheme, task todo.Task, selected bool) string
 		priorityBadge,
 		" ",
 		titleStyle.Render(task.Title),
+		" ",
+		theme.taskMeta.Render("· "+metaText),
 	)
 
-	metaParts := []string{todo.StatusLabel(task.Status), fmt.Sprintf("우선순위 %s", todo.PriorityLabel(task.Priority))}
-	if !theme.cramped {
-		metaParts = append(metaParts, formatTaskTime(task.UpdatedAt))
-	}
-	metaLine := theme.taskMeta.Render(strings.Join(metaParts, " · "))
-
-	body := []string{titleLine, metaLine}
+	body := []string{titleLine}
 	if tags := renderTags(task.Tags, badgeSelected, completed, theme); tags != "" {
 		body = append(body, tags)
 	}
-	if badgeSelected {
+	if badgeSelected && m.showGuide {
 		hint := "space/x 상태 · p 우선순위 · d 삭제"
 		if theme.cramped {
 			hint = "x 상태 · p 우선순위 · d 삭제"
@@ -232,6 +232,9 @@ func (m Model) renderStatus(theme viewTheme) string {
 }
 
 func (m Model) renderHelp(theme viewTheme) string {
+	if !m.showGuide {
+		return ""
+	}
 	return theme.helpTextStyle.Render(theme.helpText)
 }
 
