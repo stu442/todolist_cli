@@ -84,7 +84,7 @@ func newViewTheme(width int, height int) viewTheme {
 	}
 	inputWidth := inputWidthFor(width)
 
-	helpText := "j/k 이동  ·  a 추가  ·  f 필터  ·  c 해제  ·  p 우선순위  ·  x 상태  ·  d 삭제  ·  ? 가이드  ·  q 종료"
+	helpText := "⌨️ j/k 이동  ·  ✨ a 추가  ·  🔎 f 필터  ·  c 해제  ·  p 우선순위  ·  x 상태  ·  ? 가이드  ·  q 종료"
 	if compact {
 		helpText = "j/k 이동  ·  a 추가  ·  f 필터  ·  c 해제  ·  p 우선순위  ·  x 상태  ·  ? 가이드"
 	}

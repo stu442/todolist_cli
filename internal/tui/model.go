@@ -112,7 +112,7 @@ func (m Model) updateInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.input.Blur()
 		m.input.SetValue("")
 		configureInputForMode(&m.input, listMode)
-		m.setStatus(cancelMessage, false)
+		m.setStatus(formatStatusMessage(m.width, m.height, false, cancelMessage), false)
 		m.syncViewport()
 		return m, nil
 	case "enter":
@@ -120,7 +120,7 @@ func (m Model) updateInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.mode == filterMode {
 			filter, err := todo.ParseFilterInput(input)
 			if err != nil {
-				m.setStatus(err.Error(), true)
+				m.setStatus(formatStatusMessage(m.width, m.height, true, err.Error()), true)
 				return m, nil
 			}
 			m.filter = filter
@@ -131,21 +131,21 @@ func (m Model) updateInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.selected = todo.ClampSelection(0, len(m.visibleTasks()))
 			m.syncViewport()
 			if m.filter.Empty() {
-				m.setStatus("필터를 해제하고 전체 목록으로 돌아왔습니다.", false)
+				m.setStatus(formatStatusMessage(m.width, m.height, false, "필터를 해제하고 전체 목록으로 돌아왔습니다."), false)
 			} else {
-				m.setStatus(fmt.Sprintf("필터 적용: %s (%d개 결과)", m.filter.Summary(), len(m.visibleTasks())), false)
+				m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("필터 적용: %s (%d개 결과)", m.filter.Summary(), len(m.visibleTasks()))), false)
 			}
 			return m, nil
 		}
 
 		nextTasks, task, err := todo.Create(m.tasks, input, time.Now())
 		if err != nil {
-			m.setStatus(err.Error(), true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, err.Error()), true)
 			return m, nil
 		}
 
 		if err := m.repo.Save(nextTasks); err != nil {
-			m.setStatus(fmt.Sprintf("저장 실패: %v", err), true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, fmt.Sprintf("저장 실패: %v", err)), true)
 			return m, nil
 		}
 
@@ -183,33 +183,33 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.input.Width = inputWidthFor(m.width)
 		configureInputForMode(&m.input, inputMode)
 		m.input.Focus()
-		m.setStatus("새 이슈를 입력하세요. 예: `high 로그인 버그 수정 #auth #backend`", false)
+		m.setStatus(formatStatusMessage(m.width, m.height, false, "새 이슈를 입력하세요. 예: `high 로그인 버그 수정 #auth #backend`"), false)
 	case "f":
 		m.mode = filterMode
 		m.input.SetValue(m.filter.Summary())
 		m.input.Width = inputWidthFor(m.width)
 		configureInputForMode(&m.input, filterMode)
 		m.input.Focus()
-		m.setStatus("필터를 입력하세요. 예: `status:open priority:high tag:auth`", false)
+		m.setStatus(formatStatusMessage(m.width, m.height, false, "필터를 입력하세요. 예: `status:open priority:high tag:auth`"), false)
 	case "c":
 		if m.filter.Empty() {
-			m.setStatus("해제할 필터가 없습니다.", true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, "해제할 필터가 없습니다."), true)
 			return m, nil
 		}
 		m.filter = todo.Filter{}
 		m.selected = todo.ClampSelection(0, len(m.visibleTasks()))
 		m.syncViewport()
-		m.setStatus("필터를 해제하고 전체 목록으로 돌아왔습니다.", false)
+		m.setStatus(formatStatusMessage(m.width, m.height, false, "필터를 해제하고 전체 목록으로 돌아왔습니다."), false)
 	case "?":
 		m.showGuide = !m.showGuide
 		if m.showGuide {
-			m.setStatus("키 가이드를 다시 표시합니다.", false)
+			m.setStatus(formatStatusMessage(m.width, m.height, false, "키 가이드를 다시 표시합니다."), false)
 		} else {
-			m.setStatus("키 가이드를 숨겼습니다. `?`로 다시 표시할 수 있습니다.", false)
+			m.setStatus(formatStatusMessage(m.width, m.height, false, "키 가이드를 숨겼습니다. `?`로 다시 표시할 수 있습니다."), false)
 		}
 	case " ", "x":
 		if len(visible) == 0 {
-			m.setStatus("상태를 바꿀 이슈가 없습니다.", true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, "상태를 바꿀 이슈가 없습니다."), true)
 			return m, nil
 		}
 
@@ -217,21 +217,21 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		sourceIndex := todo.FindByID(m.tasks, selectedTask.ID)
 		nextTasks, task, err := todo.Toggle(m.tasks, sourceIndex, time.Now())
 		if err != nil {
-			m.setStatus(err.Error(), true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, err.Error()), true)
 			return m, nil
 		}
 		if err := m.repo.Save(nextTasks); err != nil {
-			m.setStatus(fmt.Sprintf("저장 실패: %v", err), true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, fmt.Sprintf("저장 실패: %v", err)), true)
 			return m, nil
 		}
 
 		m.tasks = nextTasks
 		m.selectVisibleByIDOrClamp(task.ID)
 		m.syncViewport()
-		m.setStatus(fmt.Sprintf("`%s` 이슈를 %s으로 표시했습니다.", task.Title, todo.StatusLabel(task.Status)), false)
+		m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("`%s` 이슈를 %s으로 표시했습니다.", task.Title, todo.StatusLabel(task.Status))), false)
 	case "p":
 		if len(visible) == 0 {
-			m.setStatus("우선순위를 바꿀 이슈가 없습니다.", true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, "우선순위를 바꿀 이슈가 없습니다."), true)
 			return m, nil
 		}
 
@@ -239,21 +239,21 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		sourceIndex := todo.FindByID(m.tasks, selectedTask.ID)
 		nextTasks, task, err := todo.CyclePriority(m.tasks, sourceIndex, time.Now())
 		if err != nil {
-			m.setStatus(err.Error(), true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, err.Error()), true)
 			return m, nil
 		}
 		if err := m.repo.Save(nextTasks); err != nil {
-			m.setStatus(fmt.Sprintf("저장 실패: %v", err), true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, fmt.Sprintf("저장 실패: %v", err)), true)
 			return m, nil
 		}
 
 		m.tasks = nextTasks
 		m.selectVisibleByIDOrClamp(task.ID)
 		m.syncViewport()
-		m.setStatus(fmt.Sprintf("`%s` 이슈의 우선순위를 %s으로 변경했습니다.", task.Title, todo.PriorityLabel(task.Priority)), false)
+		m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("`%s` 이슈의 우선순위를 %s으로 변경했습니다.", task.Title, todo.PriorityLabel(task.Priority))), false)
 	case "d":
 		if len(visible) == 0 {
-			m.setStatus("삭제할 이슈가 없습니다.", true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, "삭제할 이슈가 없습니다."), true)
 			return m, nil
 		}
 
@@ -261,11 +261,11 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		sourceIndex := todo.FindByID(m.tasks, selectedTask.ID)
 		nextTasks, _, deleted, err := todo.Delete(m.tasks, sourceIndex)
 		if err != nil {
-			m.setStatus(err.Error(), true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, err.Error()), true)
 			return m, nil
 		}
 		if err := m.repo.Save(nextTasks); err != nil {
-			m.setStatus(fmt.Sprintf("저장 실패: %v", err), true)
+			m.setStatus(formatStatusMessage(m.width, m.height, true, fmt.Sprintf("저장 실패: %v", err)), true)
 			return m, nil
 		}
 
@@ -273,14 +273,14 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.selected = todo.ClampSelection(m.selected, len(m.visibleTasks()))
 		m.syncViewport()
 		if len(nextTasks) == 0 {
-			m.setStatus(fmt.Sprintf("`%s` 이슈를 삭제했습니다. 목록이 비었습니다.", deleted.Title), false)
+			m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("`%s` 이슈를 삭제했습니다. 목록이 비었습니다.", deleted.Title)), false)
 			return m, nil
 		}
 		if len(m.visibleTasks()) == 0 && !m.filter.Empty() {
-			m.setStatus(fmt.Sprintf("`%s` 이슈를 삭제했습니다. 현재 필터 결과가 비었습니다.", deleted.Title), false)
+			m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("`%s` 이슈를 삭제했습니다. 현재 필터 결과가 비었습니다.", deleted.Title)), false)
 			return m, nil
 		}
-		m.setStatus(fmt.Sprintf("`%s` 이슈를 삭제했습니다.", deleted.Title), false)
+		m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("`%s` 이슈를 삭제했습니다.", deleted.Title)), false)
 	}
 
 	return m, nil

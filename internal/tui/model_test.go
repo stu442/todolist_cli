@@ -36,10 +36,10 @@ func TestViewRendersSectionedEmptyState(t *testing.T) {
 	view := ansi.Strip(model.View())
 
 	for _, want := range []string{
-		"전체 0",
+		"📋 전체 0",
 		"이슈",
-		"아직 이슈가 없습니다.",
-		"high 로그인 버그 수정 #auth",
+		"🌱 아직 이슈가 없습니다.",
+		"💡 `a`를 눌러 첫 이슈를 추가하세요. 예: high 로그인 버그 수정 #auth",
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected view to contain %q, got:\n%s", want, view)
@@ -71,9 +71,9 @@ func TestViewShowsModalComposerInsteadOfInlinePanel(t *testing.T) {
 	view := ansi.Strip(updated.View())
 
 	for _, want := range []string{
-		"새 이슈 추가",
-		"high 로그인 버그 수정 #auth",
-		"입력 중",
+		"✨ 새 이슈 추가",
+		"enter 저장 ✨",
+		"✍️ 입력 중",
 		"첫 작업",
 	} {
 		if !strings.Contains(view, want) {
@@ -151,7 +151,7 @@ func TestGuideToggleHidesInlineAndGlobalHelp(t *testing.T) {
 			t.Fatalf("expected toggled-off view not to contain %q, got:\n%s", unwanted, view)
 		}
 	}
-	for _, want := range []string{"가이드 테스트", "키 가이드를 숨겼습니다."} {
+	for _, want := range []string{"가이드 테스트", "✨ 키 가이드를 숨겼습니다."} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected toggled-off view to contain %q, got:\n%s", want, view)
 		}
@@ -179,7 +179,7 @@ func TestGuideToggleRestoresHelpAndKeepsSelection(t *testing.T) {
 	if restored.selected != 1 {
 		t.Fatalf("expected selection to remain on the same task, got %d", restored.selected)
 	}
-	for _, want := range []string{"둘째 작업", "space/x 상태 · p 우선순위 · d 삭제", "? 가이드", "키 가이드를 다시 표시합니다."} {
+	for _, want := range []string{"둘째 작업", "space/x 상태 · p 우선순위 · d 삭제", "? 가이드", "✨ 키 가이드를 다시 표시합니다."} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected restored view to contain %q, got:\n%s", want, view)
 		}
@@ -227,7 +227,7 @@ func TestViewShowsFilterSummaryAndEmptyResult(t *testing.T) {
 	model.syncViewport()
 
 	view := ansi.Strip(model.View())
-	for _, want := range []string{"필터 tag:mobile · 0/2", "필터 결과가 없습니다.", "`c`로 해제하거나 `f`로 수정하세요."} {
+	for _, want := range []string{"🔎 필터 tag:mobile · 0/2", "🫥 필터 결과가 없습니다.", "🔎 현재 필터: tag:mobile  ·  `c`로 해제하거나 `f`로 수정하세요."} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected filter-empty view to contain %q, got:\n%s", want, view)
 		}
@@ -409,7 +409,7 @@ func TestViewShowsErrorStatus(t *testing.T) {
 
 	view := ansi.Strip(model.View())
 
-	if !strings.Contains(view, "오류") || !strings.Contains(view, "저장 실패: 디스크 오류") {
+	if !strings.Contains(view, "⚠️ 오류") || !strings.Contains(view, "저장 실패: 디스크 오류") {
 		t.Fatalf("expected error status to be visible, got:\n%s", view)
 	}
 }

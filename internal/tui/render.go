@@ -61,13 +61,13 @@ func (m Model) renderSummary(theme viewTheme) string {
 
 	summary := lipgloss.JoinHorizontal(
 		lipgloss.Top,
-		theme.summaryAccentBadge.Render(fmt.Sprintf("전체 %d", total)),
+		theme.summaryAccentBadge.Render(summaryBadgeLabel("전체", total, theme, "📋")),
 		"  ",
-		theme.summaryBadge.Render(fmt.Sprintf("보임 %d", visibleCount)),
+		theme.summaryBadge.Render(summaryBadgeLabel("보임", visibleCount, theme, "👀")),
 		"  ",
-		theme.summaryBadge.Render(fmt.Sprintf("열림 %d", openCount)),
+		theme.summaryBadge.Render(summaryBadgeLabel("열림", openCount, theme, "🌿")),
 		"  ",
-		theme.summaryDoneBadge.Render(fmt.Sprintf("닫힘 %d", closedCount)),
+		theme.summaryDoneBadge.Render(summaryBadgeLabel("닫힘", closedCount, theme, "🌙")),
 	)
 	if theme.cramped {
 		summary = fmt.Sprintf("%d개 · 열림 %d · 닫힘 %d", visibleCount, openCount, closedCount)
@@ -75,24 +75,24 @@ func (m Model) renderSummary(theme viewTheme) string {
 
 	lines := []string{summary}
 	if !m.filter.Empty() {
-		lines = append(lines, theme.summaryMuted.Render(shortenMiddle(fmt.Sprintf("필터 %s · %d/%d", m.filter.Summary(), visibleCount, total), theme.contentWidth)))
+		lines = append(lines, theme.summaryMuted.Render(shortenMiddle(withEmoji("필터", theme, "🔎")+fmt.Sprintf(" %s · %d/%d", m.filter.Summary(), visibleCount, total), theme.contentWidth)))
 	}
 	if m.mode == inputMode {
-		lines = append(lines, theme.summaryMuted.Render("입력 중"))
+		lines = append(lines, theme.summaryMuted.Render(modeSummaryLabel("입력 중", theme, "✍️")))
 	}
 	if m.mode == filterMode {
-		lines = append(lines, theme.summaryMuted.Render("필터 입력 중"))
+		lines = append(lines, theme.summaryMuted.Render(modeSummaryLabel("필터 입력 중", theme, "🧪")))
 	}
 
 	return theme.summaryBox.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 }
 
 func (m Model) renderComposer(theme viewTheme) string {
-	title := "새 이슈 추가"
-	help := "예: high 로그인 버그 수정 #auth #backend  ·  enter 저장  ·  esc 취소"
+	title := withEmoji("새 이슈 추가", theme, "✨")
+	help := "예: high 로그인 버그 수정 #auth #backend  ·  enter 저장 ✨  ·  esc 취소"
 	if m.mode == filterMode {
-		title = "목록 필터"
-		help = "예: status:open priority:high tag:auth  ·  enter 적용  ·  esc 취소"
+		title = withEmoji("목록 필터", theme, "🔎")
+		help = "예: status:open priority:high tag:auth  ·  enter 적용 🔎  ·  esc 취소"
 	}
 	if theme.compact {
 		if m.mode == filterMode {
@@ -128,8 +128,8 @@ func (m Model) renderList(theme viewTheme) string {
 	if len(m.tasks) == 0 {
 		empty := theme.emptyStateBox.Render(lipgloss.JoinVertical(
 			lipgloss.Left,
-			theme.emptyStateTitle.Render("아직 이슈가 없습니다."),
-			theme.emptyStateBody.Render("`a`를 눌러 첫 이슈를 추가하세요. 예: high 로그인 버그 수정 #auth"),
+			theme.emptyStateTitle.Render(withEmoji("아직 이슈가 없습니다.", theme, "🌱")),
+			theme.emptyStateBody.Render(emptyStateBody(theme, false, "`a`를 눌러 첫 이슈를 추가하세요. 예: high 로그인 버그 수정 #auth")),
 		))
 		return theme.listBox.Render(lipgloss.JoinVertical(lipgloss.Left, header, empty))
 	}
@@ -137,8 +137,8 @@ func (m Model) renderList(theme viewTheme) string {
 	if len(visible) == 0 {
 		empty := theme.emptyStateBox.Render(lipgloss.JoinVertical(
 			lipgloss.Left,
-			theme.emptyStateTitle.Render("필터 결과가 없습니다."),
-			theme.emptyStateBody.Render(fmt.Sprintf("현재 필터: %s  ·  `c`로 해제하거나 `f`로 수정하세요.", m.filter.Summary())),
+			theme.emptyStateTitle.Render(withEmoji("필터 결과가 없습니다.", theme, "🫥")),
+			theme.emptyStateBody.Render(emptyStateBody(theme, true, fmt.Sprintf("현재 필터: %s  ·  `c`로 해제하거나 `f`로 수정하세요.", m.filter.Summary()))),
 		))
 		return theme.listBox.Render(lipgloss.JoinVertical(lipgloss.Left, header, empty))
 	}
@@ -224,7 +224,7 @@ func (m Model) renderStatus(theme viewTheme) string {
 	if m.statusIsErr {
 		return theme.errorStatusBox.Render(lipgloss.JoinVertical(
 			lipgloss.Left,
-			theme.statusLabel.Render("오류"),
+			theme.statusLabel.Render(withEmoji("오류", theme, "⚠️")),
 			theme.statusMessage.Render(m.status),
 		))
 	}

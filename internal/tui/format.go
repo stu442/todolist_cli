@@ -34,11 +34,50 @@ func shortenMiddle(value string, limit int) string {
 }
 
 func formatCreateStatus(task todo.Task) string {
-	message := fmt.Sprintf("이슈를 추가했습니다: %s (우선순위 %s)", task.Title, todo.PriorityLabel(task.Priority))
+	message := fmt.Sprintf("✨ 이슈를 추가했습니다: %s (우선순위 %s)", task.Title, todo.PriorityLabel(task.Priority))
 	if tags := todo.ShortenTags(task.Tags, len(task.Tags), 40); tags != "" {
 		message += fmt.Sprintf(" %s", tags)
 	}
 	return message
+}
+
+func withEmoji(label string, theme viewTheme, emoji string) string {
+	if theme.compact || theme.cramped || strings.TrimSpace(emoji) == "" {
+		return label
+	}
+	return fmt.Sprintf("%s %s", emoji, label)
+}
+
+func summaryBadgeLabel(label string, count int, theme viewTheme, emoji string) string {
+	return fmt.Sprintf("%s %d", withEmoji(label, theme, emoji), count)
+}
+
+func modeSummaryLabel(label string, theme viewTheme, emoji string) string {
+	if theme.cramped {
+		return label
+	}
+	return withEmoji(label, theme, emoji)
+}
+
+func emptyStateBody(theme viewTheme, filtered bool, body string) string {
+	if theme.compact || theme.cramped {
+		return body
+	}
+	if filtered {
+		return "🔎 " + body
+	}
+	return "💡 " + body
+}
+
+func formatStatusMessage(width int, height int, isErr bool, message string) string {
+	theme := newViewTheme(width, height)
+	if theme.compact || theme.cramped {
+		return message
+	}
+	if isErr {
+		return "⚠️ " + message
+	}
+	return "✨ " + message
 }
 
 func renderTags(tags []string, selected bool, completed bool, theme viewTheme) string {
