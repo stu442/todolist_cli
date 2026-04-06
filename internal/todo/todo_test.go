@@ -287,6 +287,27 @@ func TestApplyFilterReturnsEmptyWhenNoMatch(t *testing.T) {
 	}
 }
 
+func TestFilterSummaryNormalizesDisplayedValues(t *testing.T) {
+	filter := Filter{
+		Status:   ptrStatus(Status(" open ")),
+		Priority: ptrPriority(Priority(" HIGH ")),
+		Tag:      "#Auth",
+	}
+
+	if got := filter.Summary(); got != "status:open priority:high tag:auth" {
+		t.Fatalf("expected normalized summary, got %q", got)
+	}
+}
+
+func TestPriorityAndStatusLabelNormalizeValues(t *testing.T) {
+	if got := PriorityLabel(Priority("HIGH")); got != "높음" {
+		t.Fatalf("expected normalized high label, got %q", got)
+	}
+	if got := StatusLabel(Status("closed")); got != "닫힘" {
+		t.Fatalf("expected normalized closed label, got %q", got)
+	}
+}
+
 func TestCyclePriorityFollowsHighMediumLowSequence(t *testing.T) {
 	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
 	tasks := []Task{{ID: "1", Title: "작업", Priority: PriorityHigh, Status: StatusOpen, CreatedAt: now, UpdatedAt: now}}
@@ -302,4 +323,12 @@ func TestCyclePriorityFollowsHighMediumLowSequence(t *testing.T) {
 			t.Fatalf("expected priority %q, got %q", want, updated.Priority)
 		}
 	}
+}
+
+func ptrStatus(value Status) *Status {
+	return &value
+}
+
+func ptrPriority(value Priority) *Priority {
+	return &value
 }
