@@ -169,24 +169,23 @@ func newViewTheme(width int, height int) viewTheme {
 		selectedTaskBox: lipgloss.NewStyle().
 			Width(cardWidth).
 			Padding(0, 1).
-			Border(lipgloss.NormalBorder()).
-			BorderForeground(borderStrong),
+			Border(lipgloss.HiddenBorder()),
 		completedTaskBox: lipgloss.NewStyle().
 			Width(cardWidth).
 			Padding(0, 1).
 			Border(lipgloss.HiddenBorder()),
 		taskTitle:           lipgloss.NewStyle().Bold(true).Foreground(text),
-		selectedTaskTitle:   lipgloss.NewStyle().Bold(true).Foreground(text),
+		selectedTaskTitle:   lipgloss.NewStyle().Bold(true).Foreground(accent),
 		completedTaskTitle:  lipgloss.NewStyle().Foreground(muted).Strikethrough(true),
 		taskMeta:            lipgloss.NewStyle().Foreground(muted),
 		taskHint:            lipgloss.NewStyle().Foreground(accentSoft),
 		priorityBadgeHigh:   lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("203")),
 		priorityBadgeMedium: lipgloss.NewStyle().Bold(true).Foreground(accentSoft),
 		priorityBadgeLow:    lipgloss.NewStyle().Bold(true).Foreground(muted),
-		selectedBadge:       lipgloss.NewStyle().Bold(true).Foreground(accent),
+		selectedBadge:       lipgloss.NewStyle().Foreground(muted),
 		completedBadge:      lipgloss.NewStyle().Foreground(muted),
 		tagChip:             lipgloss.NewStyle().Foreground(accentSoft),
-		selectedTagChip:     lipgloss.NewStyle().Bold(true).Foreground(accent),
+		selectedTagChip:     lipgloss.NewStyle().Foreground(accentSoft),
 		completedTagChip:    lipgloss.NewStyle().Foreground(muted),
 		composerBox: lipgloss.NewStyle().
 			Width(minInt(contentWidth-6, 68)).
