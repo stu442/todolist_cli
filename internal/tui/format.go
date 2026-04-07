@@ -34,7 +34,11 @@ func shortenMiddle(value string, limit int) string {
 }
 
 func formatCreateStatus(task todo.Task) string {
-	message := fmt.Sprintf("✨ 이슈를 추가했습니다: %s (우선순위 %s)", task.Title, todo.PriorityLabel(task.Priority))
+	label := "이슈를 추가했습니다"
+	if todo.IsSubTask(task) {
+		label = "하위 이슈를 추가했습니다"
+	}
+	message := fmt.Sprintf("✨ %s: %s (우선순위 %s)", label, task.Title, todo.PriorityLabel(task.Priority))
 	if tags := todo.ShortenTags(task.Tags, len(task.Tags), 40); tags != "" {
 		message += fmt.Sprintf(" %s", tags)
 	}

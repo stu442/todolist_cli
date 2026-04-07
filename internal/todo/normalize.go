@@ -65,6 +65,7 @@ func NormalizeTags(tags []string) []string {
 }
 
 func NormalizeTask(task Task) Task {
+	task.ParentID = strings.TrimSpace(task.ParentID)
 	task.Priority = NormalizePriority(task.Priority)
 	task.Status = NormalizeStatus(task.Status, task.Completed)
 	task.Tags = NormalizeTags(task.Tags)

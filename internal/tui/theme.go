@@ -84,12 +84,12 @@ func newViewTheme(width int, height int) viewTheme {
 	}
 	inputWidth := inputWidthFor(width)
 
-	helpText := "⌨️ j/k 이동  ·  ✨ a 추가  ·  🔎 f 필터  ·  c 해제  ·  p 우선순위  ·  x 상태  ·  ? 가이드  ·  q 종료"
+	helpText := "⌨️ j/k 이동  ·  ✨ a 추가  ·  ↳ s 하위 추가  ·  🔎 f 필터  ·  c 해제  ·  p 우선순위  ·  x 상태  ·  ? 가이드  ·  q 종료"
 	if compact {
-		helpText = "j/k 이동  ·  a 추가  ·  f 필터  ·  c 해제  ·  p 우선순위  ·  x 상태  ·  ? 가이드"
+		helpText = "j/k 이동  ·  a 추가  ·  s 하위  ·  f 필터  ·  c 해제  ·  p 우선순위  ·  x 상태  ·  ? 가이드"
 	}
 	if cramped {
-		helpText = "j/k 이동  a 추가  f 필터  c 해제  p 우선순위  ? 가이드"
+		helpText = "j/k 이동  a 추가  s 하위  f 필터  c 해제  p 우선순위  ? 가이드"
 	}
 
 	listViewport := 9
@@ -165,15 +165,15 @@ func newViewTheme(width int, height int) viewTheme {
 		taskBox: lipgloss.NewStyle().
 			Width(cardWidth).
 			Padding(0, 1).
-			Border(lipgloss.HiddenBorder()),
+			MarginBottom(1),
 		selectedTaskBox: lipgloss.NewStyle().
 			Width(cardWidth).
 			Padding(0, 1).
-			Border(lipgloss.HiddenBorder()),
+			MarginBottom(1),
 		completedTaskBox: lipgloss.NewStyle().
 			Width(cardWidth).
 			Padding(0, 1).
-			Border(lipgloss.HiddenBorder()),
+			MarginBottom(1),
 		taskTitle:           lipgloss.NewStyle().Bold(true).Foreground(text),
 		selectedTaskTitle:   lipgloss.NewStyle().Bold(true).Foreground(accent),
 		completedTaskTitle:  lipgloss.NewStyle().Foreground(muted).Strikethrough(true),

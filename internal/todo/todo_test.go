@@ -171,6 +171,92 @@ func TestDeleteClampsSelection(t *testing.T) {
 	}
 }
 
+func TestCreateSubTaskAssignsParentAndGroupsBelowParent(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	root := Task{ID: "root", Title: "부모", Priority: PriorityHigh, Status: StatusOpen, CreatedAt: now, UpdatedAt: now}
+	other := Task{ID: "other", Title: "다른 루트", Priority: PriorityLow, Status: StatusOpen, CreatedAt: now, UpdatedAt: now}
+
+	next, task, err := CreateSubTask([]Task{other, root}, "root", "하위 작업 #Auth", now.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("CreateSubTask returned error: %v", err)
+	}
+	if task.ParentID != "root" {
+		t.Fatalf("expected parent id root, got %q", task.ParentID)
+	}
+	if len(next) != 3 {
+		t.Fatalf("expected 3 tasks, got %d", len(next))
+	}
+	got := []string{next[0].ID, next[1].ID, next[2].ID}
+	want := []string{"root", task.ID, "other"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("expected grouped order %v, got %v", want, got)
+	}
+}
+
+func TestCreateSubTaskRejectsSubTaskParent(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	tasks := []Task{
+		{ID: "root", Title: "부모", CreatedAt: now, UpdatedAt: now},
+		{ID: "child", ParentID: "root", Title: "자식", CreatedAt: now, UpdatedAt: now},
+	}
+
+	if _, _, err := CreateSubTask(tasks, "child", "손자", now); err != ErrInvalidSelection {
+		t.Fatalf("expected ErrInvalidSelection, got %v", err)
+	}
+}
+
+func TestDeleteParentCascadesToChildren(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	tasks := []Task{
+		{ID: "parent", Title: "부모", CreatedAt: now, UpdatedAt: now},
+		{ID: "child-1", ParentID: "parent", Title: "자식1", CreatedAt: now, UpdatedAt: now},
+		{ID: "child-2", ParentID: "parent", Title: "자식2", CreatedAt: now, UpdatedAt: now},
+		{ID: "other", Title: "다른 항목", CreatedAt: now, UpdatedAt: now},
+	}
+
+	next, _, deleted, err := Delete(tasks, 0)
+	if err != nil {
+		t.Fatalf("Delete returned error: %v", err)
+	}
+	if deleted.ID != "parent" {
+		t.Fatalf("expected parent to be deleted, got %q", deleted.ID)
+	}
+	if len(next) != 1 || next[0].ID != "other" {
+		t.Fatalf("expected cascade delete to leave only other task, got %#v", next)
+	}
+}
+
+func TestToggleSubTaskUpdatesOnlySelectedItem(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	tasks := []Task{
+		{ID: "parent", Title: "부모", Status: StatusOpen, CreatedAt: now, UpdatedAt: now},
+		{ID: "child", ParentID: "parent", Title: "자식", Status: StatusOpen, CreatedAt: now, UpdatedAt: now},
+	}
+
+	next, updated, err := Toggle(tasks, 1, now.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("Toggle returned error: %v", err)
+	}
+	if updated.ID != "child" || updated.Status != StatusClosed {
+		t.Fatalf("expected child to be closed, got %#v", updated)
+	}
+	parentIndex := FindByID(next, "parent")
+	if parentIndex < 0 || next[parentIndex].Status != StatusOpen {
+		t.Fatalf("expected parent to remain open, got %#v", next)
+	}
+}
+
+func TestNormalizeCollectionPromotesOrphanSubTaskToRoot(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	normalized := NormalizeCollection([]Task{{ID: "child", ParentID: "missing", Title: "고아", CreatedAt: now, UpdatedAt: now}})
+	if len(normalized) != 1 {
+		t.Fatalf("expected 1 task, got %d", len(normalized))
+	}
+	if normalized[0].ParentID != "" {
+		t.Fatalf("expected orphan task to become root, got parent %q", normalized[0].ParentID)
+	}
+}
+
 func TestCyclePriorityCyclesAndResorts(t *testing.T) {
 	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
 	tasks := []Task{

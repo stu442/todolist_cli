@@ -664,3 +664,65 @@ func TestFilterModalPreservesBackgroundContextOnNarrowWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestSubTaskShortcutOpensComposerWithParentContext(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{{ID: "1", Title: "부모 작업", Priority: todo.PriorityHigh, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now}}, nil)
+	model.width = 84
+	model.height = 24
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	updated := next.(Model)
+	view := ansi.Strip(updated.View())
+
+	if updated.composerParentID != "1" {
+		t.Fatalf("expected parent context to be set, got %q", updated.composerParentID)
+	}
+	for _, want := range []string{"하위 이슈 추가", "부모: 부모 작업", "하위 이슈 입력 중"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected sub task composer view to contain %q, got:\n%s", want, view)
+		}
+	}
+}
+
+func TestSubTaskShortcutRejectsNestedParent(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "부모", Priority: todo.PriorityHigh, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", ParentID: "1", Title: "하위", Priority: todo.PriorityMedium, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+	}, nil)
+	model.width = 84
+	model.height = 24
+	model.selected = 1
+	model.syncViewport()
+
+	next, _ := model.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	updated := next.(Model)
+
+	if updated.mode != listMode {
+		t.Fatalf("expected to stay in list mode, got %v", updated.mode)
+	}
+	if !updated.statusIsErr || !strings.Contains(updated.status, "더 깊은 하위 이슈") {
+		t.Fatalf("expected nested sub task error, got %q", updated.status)
+	}
+}
+
+func TestViewRendersSubTaskHierarchyCompactIndent(t *testing.T) {
+	now := time.Date(2026, 4, 6, 0, 0, 0, 0, time.UTC)
+	repo := &stubRepository{path: "/tmp/todos.json"}
+	model := NewModel(repo, []todo.Task{
+		{ID: "1", Title: "부모", Priority: todo.PriorityHigh, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+		{ID: "2", ParentID: "1", Title: "하위 작업", Priority: todo.PriorityMedium, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+	}, nil)
+	model.width = 84
+	model.height = 24
+	view := ansi.Strip(model.View())
+
+	for _, want := range []string{"> H 부모 · 2026-04-06", " ↳ M 하위 작업 · 2026-04-06"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected hierarchy view to contain %q, got:\n%s", want, view)
+		}
+	}
+}

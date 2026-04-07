@@ -81,7 +81,11 @@ func (m Model) renderSummary(theme viewTheme) string {
 		lines = append(lines, theme.summaryMuted.Render(shortenMiddle(withEmoji("필터", theme, "🔎")+fmt.Sprintf(" %s · %d/%d", m.filter.Summary(), visibleCount, total), theme.contentWidth)))
 	}
 	if m.mode == inputMode {
-		lines = append(lines, theme.summaryMuted.Render(modeSummaryLabel("입력 중", theme, "✍️")))
+		label := "입력 중"
+		if m.composerParentID != "" {
+			label = "하위 이슈 입력 중"
+		}
+		lines = append(lines, theme.summaryMuted.Render(modeSummaryLabel(label, theme, "✍️")))
 	}
 	if m.mode == filterMode {
 		lines = append(lines, theme.summaryMuted.Render(modeSummaryLabel("필터 입력 중", theme, "🧪")))
@@ -96,7 +100,13 @@ func (m Model) renderSummary(theme viewTheme) string {
 func (m Model) renderComposer(theme viewTheme) string {
 	title := withEmoji("새 이슈 추가", theme, "✨")
 	help := "예: high 로그인 버그 수정 #auth #backend  ·  enter 저장 ✨  ·  esc 취소"
+	context := ""
+	if m.composerParentID != "" {
+		title = withEmoji("하위 이슈 추가", theme, "↳")
+		context = fmt.Sprintf("부모: %s", shortenMiddle(m.composerParentRef, theme.cardWidth-8))
+	}
 	if m.mode == filterMode {
+		context = ""
 		title = withEmoji("목록 필터", theme, "🔎")
 		help = "예: status:open priority:high tag:auth  ·  enter 적용 🔎  ·  esc 취소"
 	}
@@ -115,12 +125,13 @@ func (m Model) renderComposer(theme viewTheme) string {
 		}
 	}
 
-	return theme.composerBox.Render(lipgloss.JoinVertical(
-		lipgloss.Left,
-		theme.composerTitle.Render(title),
-		m.input.View(),
-		theme.composerHelp.Render(help),
-	))
+	parts := []string{theme.composerTitle.Render(title)}
+	if context != "" {
+		parts = append(parts, theme.composerHelp.Render(context))
+	}
+	parts = append(parts, m.input.View(), theme.composerHelp.Render(help))
+
+	return theme.composerBox.Render(lipgloss.JoinVertical(lipgloss.Left, parts...))
 }
 
 func (m Model) renderDeleteConfirm(theme viewTheme) string {
@@ -128,6 +139,12 @@ func (m Model) renderDeleteConfirm(theme viewTheme) string {
 	body := "삭제할 이슈를 찾을 수 없습니다. esc로 돌아가세요."
 	if task, ok := m.pendingDeleteTask(); ok {
 		body = fmt.Sprintf("이 이슈를 삭제할까요?\n%s", shortenMiddle(task.Title, theme.cardWidth-6))
+		if !todo.IsSubTask(task) {
+			children := todo.ChildTasks(m.tasks, task.ID)
+			if len(children) > 0 {
+				body += fmt.Sprintf("\n연결된 하위 이슈 %d개도 함께 삭제됩니다.", len(children))
+			}
+		}
 	}
 	help := "enter 삭제  ·  esc 취소"
 	if theme.compact {
@@ -206,11 +223,20 @@ func (m Model) renderTask(theme viewTheme, task todo.Task, selected bool) string
 		titleStyle = theme.completedTaskTitle
 	}
 
+	isSubTask := todo.IsSubTask(task)
+	indent := ""
 	prefix := "•"
+	if isSubTask {
+		indent = " "
+		prefix = "↳"
+	}
 	if completed {
 		prefix = "x"
+		if isSubTask {
+			prefix = "↳"
+		}
 	}
-	if badgeSelected {
+	if badgeSelected && !isSubTask {
 		prefix = ">"
 	}
 
@@ -218,6 +244,7 @@ func (m Model) renderTask(theme viewTheme, task todo.Task, selected bool) string
 	metaText := formatTaskDate(task.UpdatedAt)
 	titleLine := lipgloss.JoinHorizontal(
 		lipgloss.Left,
+		indent,
 		theme.taskMeta.Render(prefix),
 		" ",
 		priorityBadge,

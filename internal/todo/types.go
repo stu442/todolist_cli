@@ -32,6 +32,7 @@ var (
 
 type Task struct {
 	ID        string    `json:"id"`
+	ParentID  string    `json:"parentId,omitempty"`
 	Title     string    `json:"title"`
 	Priority  Priority  `json:"priority,omitempty"`
 	Status    Status    `json:"status,omitempty"`

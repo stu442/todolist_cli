@@ -159,6 +159,63 @@ func TestSaveWritesExpandedFields(t *testing.T) {
 	}
 }
 
+func TestSaveAndLoadRoundTripParentID(t *testing.T) {
+	repo := NewRepository(filepath.Join(t.TempDir(), todo.DataFileName))
+	now := time.Date(2026, 4, 6, 12, 0, 0, 0, time.UTC)
+	tasks := []todo.Task{
+		{ID: "parent", Title: "부모", Priority: todo.PriorityHigh, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+		{ID: "child", ParentID: "parent", Title: "자식", Priority: todo.PriorityMedium, Status: todo.StatusOpen, CreatedAt: now, UpdatedAt: now},
+	}
+
+	if err := repo.Save(tasks); err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+
+	loaded, err := repo.Load()
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+
+	if len(loaded) != 2 {
+		t.Fatalf("expected 2 tasks, got %d", len(loaded))
+	}
+	if loaded[1].ParentID != "parent" {
+		t.Fatalf("expected child ParentID to round-trip, got %q", loaded[1].ParentID)
+	}
+}
+
+func TestLoadNormalizesMissingParentToRootTask(t *testing.T) {
+	repo := NewRepository(filepath.Join(t.TempDir(), todo.DataFileName))
+	now := time.Date(2026, 4, 6, 12, 0, 0, 0, time.UTC)
+	data := `[
+  {
+    "id": "child",
+    "parentId": "missing-parent",
+    "title": "고아 하위 항목",
+    "priority": "medium",
+    "status": "open",
+    "createdAt": "` + now.Format(time.RFC3339) + `",
+    "updatedAt": "` + now.Format(time.RFC3339) + `"
+  }
+]`
+
+	if err := os.WriteFile(repo.Path(), []byte(data), 0o644); err != nil {
+		t.Fatalf("WriteFile returned error: %v", err)
+	}
+
+	loaded, err := repo.Load()
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+
+	if len(loaded) != 1 {
+		t.Fatalf("expected 1 task, got %d", len(loaded))
+	}
+	if loaded[0].ParentID != "" {
+		t.Fatalf("expected orphan task to be normalized to root, got parent %q", loaded[0].ParentID)
+	}
+}
+
 func TestSaveFailsWhenTargetIsDirectory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), todo.DataFileName)
 	if err := os.Mkdir(path, 0o755); err != nil {

@@ -57,10 +57,7 @@ func (r Repository) Load() ([]todo.Task, error) {
 		return nil, fmt.Errorf("이슈 파일 형식이 올바르지 않습니다: %w", err)
 	}
 
-	for i := range tasks {
-		tasks[i] = todo.NormalizeTask(tasks[i])
-	}
-
+	tasks = todo.NormalizeCollection(tasks)
 	return todo.SortTasks(tasks), nil
 }
 
@@ -69,10 +66,7 @@ func (r Repository) Save(tasks []todo.Task) error {
 		return err
 	}
 
-	normalized := todo.SortTasks(tasks)
-	for i := range normalized {
-		normalized[i] = todo.NormalizeTask(normalized[i])
-	}
+	normalized := todo.SortTasks(todo.NormalizeCollection(tasks))
 
 	data, err := json.MarshalIndent(normalized, "", "  ")
 	if err != nil {

@@ -34,21 +34,23 @@ const (
 )
 
 type Model struct {
-	repo           repository
-	settingsStore  guideSettingsStore
-	tasks          []todo.Task
-	selected       int
-	scrollOffset   int
-	input          textinput.Model
-	mode           mode
-	filter         todo.Filter
-	showGuide      bool
-	status         string
-	statusIsErr    bool
-	deleteConfirm  bool
-	deleteTargetID string
-	width          int
-	height         int
+	repo              repository
+	settingsStore     guideSettingsStore
+	tasks             []todo.Task
+	selected          int
+	scrollOffset      int
+	input             textinput.Model
+	mode              mode
+	filter            todo.Filter
+	showGuide         bool
+	status            string
+	statusIsErr       bool
+	deleteConfirm     bool
+	deleteTargetID    string
+	composerParentID  string
+	composerParentRef string
+	width             int
+	height            int
 }
 
 func NewModel(repo repository, tasks []todo.Task, loadErr error) Model {
@@ -126,6 +128,8 @@ func (m Model) updateInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.mode = listMode
 		m.input.Blur()
 		m.input.SetValue("")
+		m.composerParentID = ""
+		m.composerParentRef = ""
 		configureInputForMode(&m.input, listMode)
 		m.setStatus(formatStatusMessage(m.width, m.height, false, cancelMessage), false)
 		m.syncViewport()
@@ -142,6 +146,8 @@ func (m Model) updateInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.mode = listMode
 			m.input.Blur()
 			m.input.SetValue("")
+			m.composerParentID = ""
+			m.composerParentRef = ""
 			configureInputForMode(&m.input, listMode)
 			m.selected = todo.ClampSelection(0, len(m.visibleTasks()))
 			m.syncViewport()
@@ -149,7 +155,16 @@ func (m Model) updateInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		nextTasks, task, err := todo.Create(m.tasks, input, time.Now())
+		var (
+			nextTasks []todo.Task
+			task      todo.Task
+			err       error
+		)
+		if m.composerParentID != "" {
+			nextTasks, task, err = todo.CreateSubTask(m.tasks, m.composerParentID, input, time.Now())
+		} else {
+			nextTasks, task, err = todo.Create(m.tasks, input, time.Now())
+		}
 		if err != nil {
 			m.setStatus(formatStatusMessage(m.width, m.height, true, err.Error()), true)
 			return m, nil
@@ -164,6 +179,8 @@ func (m Model) updateInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.mode = listMode
 		m.input.Blur()
 		m.input.SetValue("")
+		m.composerParentID = ""
+		m.composerParentRef = ""
 		configureInputForMode(&m.input, listMode)
 		m.selectVisibleByIDOrClamp(task.ID)
 		m.syncViewport()
@@ -191,10 +208,30 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "a", "n":
 		m.mode = inputMode
 		m.input.SetValue("")
+		m.composerParentID = ""
+		m.composerParentRef = ""
 		m.input.Width = inputWidthFor(m.width)
 		configureInputForMode(&m.input, inputMode)
 		m.input.Focus()
 		m.setStatus(formatStatusMessage(m.width, m.height, false, "새 이슈를 입력하세요. 예: `high 로그인 버그 수정 #auth #backend`"), false)
+	case "s":
+		if len(visible) == 0 {
+			m.setStatus(formatStatusMessage(m.width, m.height, true, "하위 이슈를 추가할 부모가 없습니다."), true)
+			return m, nil
+		}
+		parent := todo.NormalizeTask(visible[m.selected])
+		if todo.IsSubTask(parent) {
+			m.setStatus(formatStatusMessage(m.width, m.height, true, "sub todo 아래에는 더 깊은 하위 이슈를 만들 수 없습니다."), true)
+			return m, nil
+		}
+		m.mode = inputMode
+		m.input.SetValue("")
+		m.composerParentID = parent.ID
+		m.composerParentRef = parent.Title
+		m.input.Width = inputWidthFor(m.width)
+		configureInputForMode(&m.input, inputMode)
+		m.input.Focus()
+		m.setStatus(formatStatusMessage(m.width, m.height, false, fmt.Sprintf("`%s` 아래에 하위 이슈를 입력하세요.", parent.Title)), false)
 	case "f":
 		m.mode = filterMode
 		m.input.SetValue(m.filter.Summary())
@@ -319,8 +356,7 @@ func (m *Model) confirmDelete() error {
 		return todo.ErrInvalidSelection
 	}
 
-	sourceIndex := todo.FindByID(m.tasks, target.ID)
-	nextTasks, _, _, err := todo.Delete(m.tasks, sourceIndex)
+	nextTasks, _, _, err := todo.DeleteTaskByID(m.tasks, target.ID)
 	if err != nil {
 		return err
 	}

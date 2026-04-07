@@ -8,6 +8,10 @@ import (
 )
 
 func NewTask(input string, now time.Time) (Task, error) {
+	return NewSubTask("", input, now)
+}
+
+func NewSubTask(parentID string, input string, now time.Time) (Task, error) {
 	parsed, err := ParseQuickAdd(input)
 	if err != nil {
 		return Task{}, err
@@ -15,6 +19,7 @@ func NewTask(input string, now time.Time) (Task, error) {
 
 	return Task{
 		ID:        newID(now),
+		ParentID:  parentID,
 		Title:     parsed.Title,
 		Priority:  parsed.Priority,
 		Status:    StatusOpen,
@@ -31,17 +36,35 @@ func Create(tasks []Task, input string, now time.Time) ([]Task, Task, error) {
 		return nil, Task{}, err
 	}
 
-	next := append(append([]Task(nil), tasks...), task)
+	next := append(append([]Task(nil), NormalizeCollection(tasks)...), task)
+	next = SortTasks(next)
+	return next, task, nil
+}
+
+func CreateSubTask(tasks []Task, parentID string, input string, now time.Time) ([]Task, Task, error) {
+	normalized := NormalizeCollection(tasks)
+	parentIndex := FindByID(normalized, parentID)
+	if parentIndex < 0 || IsSubTask(normalized[parentIndex]) {
+		return nil, Task{}, ErrInvalidSelection
+	}
+
+	task, err := NewSubTask(parentID, input, now)
+	if err != nil {
+		return nil, Task{}, err
+	}
+
+	next := append(append([]Task(nil), normalized...), task)
 	next = SortTasks(next)
 	return next, task, nil
 }
 
 func Toggle(tasks []Task, index int, now time.Time) ([]Task, Task, error) {
-	if index < 0 || index >= len(tasks) {
+	normalized := NormalizeCollection(tasks)
+	if index < 0 || index >= len(normalized) {
 		return nil, Task{}, ErrInvalidSelection
 	}
 
-	next := append([]Task(nil), tasks...)
+	next := append([]Task(nil), normalized...)
 	next[index] = NormalizeTask(next[index])
 	updatedID := next[index].ID
 	if next[index].Status == StatusClosed {
@@ -62,11 +85,12 @@ func Toggle(tasks []Task, index int, now time.Time) ([]Task, Task, error) {
 }
 
 func CyclePriority(tasks []Task, index int, now time.Time) ([]Task, Task, error) {
-	if index < 0 || index >= len(tasks) {
+	normalized := NormalizeCollection(tasks)
+	if index < 0 || index >= len(normalized) {
 		return nil, Task{}, ErrInvalidSelection
 	}
 
-	next := append([]Task(nil), tasks...)
+	next := append([]Task(nil), normalized...)
 	next[index] = NormalizeTask(next[index])
 	updatedID := next[index].ID
 	next[index].Priority = nextPriority(next[index].Priority)
@@ -82,16 +106,41 @@ func CyclePriority(tasks []Task, index int, now time.Time) ([]Task, Task, error)
 }
 
 func Delete(tasks []Task, index int) ([]Task, int, Task, error) {
-	if index < 0 || index >= len(tasks) {
+	normalized := NormalizeCollection(tasks)
+	if index < 0 || index >= len(normalized) {
 		return nil, 0, Task{}, ErrInvalidSelection
 	}
 
-	deleted := tasks[index]
-	next := append([]Task(nil), tasks[:index]...)
-	next = append(next, tasks[index+1:]...)
-	next = SortTasks(next)
+	deleted := normalized[index]
+	deleteIDs := map[string]struct{}{deleted.ID: {}}
+	if !IsSubTask(deleted) {
+		for _, task := range normalized {
+			if task.ParentID == deleted.ID {
+				deleteIDs[task.ID] = struct{}{}
+			}
+		}
+	}
 
-	return next, ClampSelection(index, len(next)), deleted, nil
+	next := make([]Task, 0, len(normalized))
+	for _, task := range normalized {
+		if _, remove := deleteIDs[task.ID]; remove {
+			continue
+		}
+		next = append(next, task)
+	}
+
+	selectionIndex := index
+	for _, task := range normalized[:index] {
+		if _, remove := deleteIDs[task.ID]; remove {
+			selectionIndex--
+		}
+	}
+	if selectionIndex < 0 {
+		selectionIndex = 0
+	}
+
+	next = SortTasks(next)
+	return next, ClampSelection(selectionIndex, len(next)), deleted, nil
 }
 
 func newID(now time.Time) string {

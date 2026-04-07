@@ -1,33 +1,7 @@
 package todo
 
-import "sort"
-
 func SortTasks(tasks []Task) []Task {
-	next := append([]Task(nil), tasks...)
-	for i := range next {
-		next[i] = NormalizeTask(next[i])
-	}
-
-	sort.SliceStable(next, func(i, j int) bool {
-		left := next[i]
-		right := next[j]
-
-		if left.Status != right.Status {
-			return left.Status == StatusOpen
-		}
-		if priorityRank(left.Priority) != priorityRank(right.Priority) {
-			return priorityRank(left.Priority) < priorityRank(right.Priority)
-		}
-		if !left.UpdatedAt.Equal(right.UpdatedAt) {
-			return left.UpdatedAt.After(right.UpdatedAt)
-		}
-		if !left.CreatedAt.Equal(right.CreatedAt) {
-			return left.CreatedAt.After(right.CreatedAt)
-		}
-		return left.ID < right.ID
-	})
-
-	return next
+	return VisibleTasks(tasks)
 }
 
 func FindByID(tasks []Task, id string) int {
